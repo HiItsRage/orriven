@@ -1,0 +1,62 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+dist/
+build/
+develop-eggs/
+eggs/
+.eggs/
+*.egg-info/
+.tox/
+
+# Node / Web Workbench / Playwright
+node_modules/
+web/node_modules/
+web/dist/
+web/.vite/
+web/.eslintcache
+web/test-results/
+web/playwright-report/
+web/playwright/.cache/
+playwright-report/
+test-results/
+blob-report/
+web/e2e-second-folder/
+*.tsbuildinfo
+src/orriven/server/static/
+
+# Local Orriven runtime, scratch, & dev artifacts
+.orriven/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.log
+*.tmp
+tmp/
+scratch/
+dev.ps1
+
+# Design documents
+SDD/
+
+# Environment & IDE
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

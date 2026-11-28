@@ -1,0 +1,97 @@
+[project]
+name = "orriven"
+version = "0.1.0"
+description = "Self-evolving multi-agent orchestration workbench"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+keywords = ["ai-agents", "orchestration", "llm", "multi-agent", "workbench"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Framework :: FastAPI",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "aiosqlite>=0.20.0",
+    "anyio>=4.8.0",
+    "fastapi>=0.115.0",
+    "httpx>=0.28.0",
+    "litellm>=1.60.0",
+    "networkx>=3.7",
+    "numpy>=2.5.5",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "python-dotenv>=1.0.0",
+    "rich>=13.9.0",
+    "simpy>=4.1.2",
+    "textual>=8.2.8",
+    "typer>=0.15.0",
+    "uvicorn[standard]>=0.34.0",
+]
+
+[project.optional-dependencies]
+vectors = ["sqlite-vec>=0.1.6"]
+mcp = ["mcp>=1.2.0"]
+docker = ["docker>=7.1.0"]
+all = [
+    "sqlite-vec>=0.1.6",
+    "mcp>=1.2.0",
+    "docker>=7.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.390",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.9.0",
+]
+
+[project.scripts]
+orriven = "orriven.cli.main:app"
+
+[project.urls]
+Homepage = "https://github.com/HiItsRage/orriven"
+Repository = "https://github.com/HiItsRage/orriven"
+Issues = "https://github.com/HiItsRage/orriven/issues"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/orriven"]
+artifacts = ["src/orriven/server/static/**"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/orriven/**",
+    "README.md",
+    "LICENSE",
+    "pyproject.toml",
+]
+artifacts = ["src/orriven/server/static/**"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PIE", "RUF", "FAST", "ASYNC", "PT"]
+ignore = ["ASYNC109", "ASYNC110", "ASYNC240", "RUF001", "RUF002", "RUF046", "PT018"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PT011"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+include = ["src", "tests"]
