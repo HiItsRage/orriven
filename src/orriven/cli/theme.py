@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
+import sys
 from typing import Literal
 
 from rich import box
@@ -88,6 +90,16 @@ ORRIVEN_RICH_THEME = RichTheme(
     }
 )
 
+def ensure_utf8_stdio() -> None:
+    """Reconfigure standard text streams to UTF-8 so cp1252 terminals do not crash."""
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        if stream is not None and hasattr(stream, "reconfigure") and hasattr(stream, "buffer"):
+            with contextlib.suppress(Exception):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+ensure_utf8_stdio()
 console = Console(theme=ORRIVEN_RICH_THEME)
 
 ORRIVEN_WORDMARK_LINES = (

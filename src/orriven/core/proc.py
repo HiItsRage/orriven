@@ -4,8 +4,32 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+INTERNAL_PY_EVAL_FLAG = "--_internal-py-eval"
+INTERNAL_PY_FILE_FLAG = "--_internal-py-file"
+
+
+def build_python_exec_command(
+    *,
+    script_path: Path | None = None,
+    code: str | None = None,
+    script_args: list[str] | None = None,
+) -> list[str]:
+    """Build an isolated Python invocation safe in both venvs and frozen bundles."""
+    if getattr(sys, "frozen", False):
+        if script_path is not None:
+            return [sys.executable, INTERNAL_PY_FILE_FLAG, str(script_path), *(script_args or [])]
+        if code is not None:
+            return [sys.executable, INTERNAL_PY_EVAL_FLAG, code]
+        raise ValueError("Either script_path or code must be provided.")
+    if script_path is not None:
+        return [sys.executable, "-I", str(script_path), *(script_args or [])]
+    if code is not None:
+        return [sys.executable, "-I", "-c", code]
+    raise ValueError("Either script_path or code must be provided.")
 
 
 @dataclass(frozen=True)

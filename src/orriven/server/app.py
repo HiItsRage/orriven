@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -152,11 +153,19 @@ logger = logging.getLogger(__name__)
 
 
 def _default_web_dist_dir() -> Path:
-    """Locate built frontend static assets if available."""
-    repo_dist = Path(__file__).resolve().parents[3] / "web" / "dist"
-    if repo_dist.is_dir():
-        return repo_dist
-    return Path(__file__).resolve().parent / "static"
+    """Locate built frontend static assets across checkout, wheel, and frozen bundles."""
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            bundled = Path(meipass) / "orriven" / "server" / "static"
+            if bundled.is_dir():
+                return bundled
+    here = Path(__file__).resolve()
+    if len(here.parents) > 3:
+        repo_dist = here.parents[3] / "web" / "dist"
+        if repo_dist.is_dir():
+            return repo_dist
+    return here.parent / "static"
 
 
 def _resolve_local_target(raw_path: str | None, fallback_dir: Path) -> tuple[Path, str | None]:

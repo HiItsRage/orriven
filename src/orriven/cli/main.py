@@ -7,8 +7,11 @@ import contextlib
 import importlib.util
 import json
 import logging
+import multiprocessing
 import os
+import runpy
 import shutil
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -28,6 +31,7 @@ from orriven.cli.theme import (
     MUTED,
     TEAL,
     console,
+    ensure_utf8_stdio,
     format_badge,
     is_cli_simulation_request,
     make_brand_banner,
@@ -58,6 +62,7 @@ from orriven.core.config import (
 from orriven.core.events import EventBus, OrrivenEvent
 from orriven.core.models import DomainKind, utc_now
 from orriven.core.orchestrator import Orchestrator
+from orriven.core.proc import INTERNAL_PY_EVAL_FLAG, INTERNAL_PY_FILE_FLAG
 from orriven.db.database import Database
 from orriven.llm.models import discover_provider_models
 from orriven.llm.router import LLMRouter
@@ -1719,3 +1724,22 @@ def mcp_test(
         return report
 
     console.print(asyncio.run(_probe()) or "No MCP servers configured.")
+
+
+def main() -> None:
+    """CLI process entrypoint (handles frozen multiprocessing and internal script hooks)."""
+    ensure_utf8_stdio()
+    multiprocessing.freeze_support()
+    if getattr(sys, "frozen", False) and len(sys.argv) >= 3:
+        flag = sys.argv[1]
+        if flag == INTERNAL_PY_EVAL_FLAG:
+            code = sys.argv[2]
+            sys.argv = ["-c", *sys.argv[3:]]
+            exec(compile(code, "<orriven-eval>", "exec"), {"__name__": "__main__"})
+            return
+        if flag == INTERNAL_PY_FILE_FLAG:
+            script = sys.argv[2]
+            sys.argv = [script, *sys.argv[3:]]
+            runpy.run_path(script, run_name="__main__")
+            return
+    app()

@@ -8,9 +8,11 @@ on:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +21,7 @@ jobs:
       - run: uv sync --all-extras --dev --python ${{ matrix.python-version }}
       - run: uv run ruff check src tests scripts
       - run: uv run pyright
-      - run: uv run pytest -v
+      - run: uv run pytest -v --tb=short
 
   frontend:
     runs-on: ubuntu-latest
@@ -39,9 +41,31 @@ jobs:
       - working-directory: web
         run: npm run build
 
+  installers-syntax:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sh -n install.sh
+          bash -n install.sh
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile('install.ps1', [ref]$null, [ref]$errors)
+          if ($errors.Count -gt 0) { throw "install.ps1 syntax errors: $($errors | Out-String)" }
+
   package-wheel:
     needs: [backend, frontend]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -50,11 +74,55 @@ jobs:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: web/package-lock.json
-      - run: uv sync --all-extras --dev
+      - run: uv python install "3.13"
+      - run: uv sync --all-extras --dev --python "3.13"
       - working-directory: web
         run: npm ci
       - run: uv run python scripts/sync_static_ui.py
       - run: uv build
-      - run: |
-          uv run python -c "import glob, zipfile; w = sorted(glob.glob('dist/*.whl'))[-1]; z = zipfile.ZipFile(w); assert any(n.endswith('server/static/index.html') for n in z.namelist())"
+      - shell: pwsh
+        run: |
+          $whl = (Get-ChildItem dist/*.whl | Select-Object -First 1).FullName
+          $tgz = (Get-ChildItem dist/*.tar.gz | Select-Object -First 1).FullName
+          uv run python -c "import zipfile, tarfile; assert any(n.endswith('server/static/index.html') for n in zipfile.ZipFile(r'$whl').namelist()); assert any(n.endswith('server/static/index.html') for n in tarfile.open(r'$tgz').getnames())"
+          $td = Join-Path $env:RUNNER_TEMP "orriven-whl-smoke"
+          New-Item -ItemType Directory -Force -Path $td | Out-Null
+          $env:UV_TOOL_DIR = Join-Path $td "tools"
+          $env:UV_TOOL_BIN_DIR = Join-Path $td "bin"
+          uv tool install --python 3.13 --force "${whl}[all]"
+          $exe = if ($IsWindows) { Join-Path $env:UV_TOOL_BIN_DIR "orriven.exe" } else { Join-Path $env:UV_TOOL_BIN_DIR "orriven" }
+          & $exe --version
+          & $exe status
 
+  package-native:
+    needs: [backend, frontend]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - run: uv python install "3.13"
+      - run: uv sync --all-extras --group package --python "3.13"
+      - working-directory: web
+        run: npm ci
+      - run: uv run python scripts/sync_static_ui.py
+      - run: uv run --group package pyinstaller --noconfirm --clean scripts/orriven.spec
+      - run: uv run python scripts/build_bundles.py
+      - shell: pwsh
+        run: |
+          $bin = if ($IsWindows) { "dist/orriven/orriven.exe" } else { "dist/orriven/orriven" }
+          & $bin --version
+          & $bin status
+          & $bin --_internal-py-eval "import sqlite_vec, litellm, textual, mcp, docker, fastapi, uvicorn; print('FROZEN_IMPORTS_OK')"
+          if ($IsLinux) {
+            $deb = (Get-ChildItem dist/*.deb | Select-Object -First 1).FullName
+            dpkg-deb --info $deb
+          }

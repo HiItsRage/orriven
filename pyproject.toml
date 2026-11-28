@@ -11,6 +11,9 @@ classifiers = [
     "Environment :: Console",
     "Framework :: FastAPI",
     "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
 ]
@@ -49,14 +52,18 @@ dev = [
     "pytest-asyncio>=0.25.0",
     "ruff>=0.9.0",
 ]
+package = [
+    "pyinstaller>=6.11.0",
+]
 
 [project.scripts]
-orriven = "orriven.cli.main:app"
+orriven = "orriven.cli.main:main"
 
 [project.urls]
 Homepage = "https://github.com/HiItsRage/orriven"
 Repository = "https://github.com/HiItsRage/orriven"
 Issues = "https://github.com/HiItsRage/orriven/issues"
+Changelog = "https://github.com/HiItsRage/orriven/releases"
 
 [build-system]
 requires = ["hatchling"]
@@ -81,7 +88,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "PIE", "RUF", "FAST", "ASYNC", "PT"]
-ignore = ["ASYNC109", "ASYNC110", "ASYNC240", "RUF001", "RUF002", "RUF046", "PT018"]
+ignore = ["E501", "ASYNC109", "ASYNC110", "ASYNC240", "RUF001", "RUF002", "RUF046", "PT018"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PT011"]

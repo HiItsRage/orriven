@@ -10,7 +10,6 @@ import mimetypes
 import re
 import shutil
 import subprocess
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -18,6 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from orriven.core.models import new_id, utc_now
+from orriven.core.proc import build_python_exec_command
 
 MAX_SIM_ASSET_BYTES = 25 * 1024 * 1024
 MAX_WORKSPACE_READ_CHARS = 32_000
@@ -428,7 +428,7 @@ def run_sim_model_hook(
         return {"ok": False, "error": "sim_model.py not found in workspace"}
     try:
         proc = subprocess.run(
-            [sys.executable, "-I", str(model_file), hook],
+            build_python_exec_command(script_path=model_file, script_args=[hook]),
             input=json.dumps(payload),
             text=True,
             capture_output=True,

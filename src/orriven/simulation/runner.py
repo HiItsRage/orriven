@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from orriven.core.models import utc_now
+from orriven.core.proc import build_python_exec_command
 from orriven.llm.router import LLMMessage, LLMRouter
 from orriven.simulation.assets import (
     generate_external_image_asset,
@@ -729,10 +729,7 @@ class SimulationRunner:
         if not snippet:
             return "No Python code provided."
         proc = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-I",
-            "-c",
-            snippet,
+            *build_python_exec_command(code=snippet),
             cwd=str(cwd) if cwd and cwd.is_dir() else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
