@@ -1,8 +1,12 @@
 <p align="center">
-  <img src="./assets/orriven-logo.png" alt="Orriven" width="80" />
+  <img src="https://raw.githubusercontent.com/HiItsRage/orriven/main/assets/orriven-logo.png" alt="Orriven" width="80" />
 </p>
 
 # Orriven
+
+[![PyPI](https://img.shields.io/pypi/v/orriven.svg)](https://pypi.org/project/orriven/)
+[![Python 3.12+](https://img.shields.io/pypi/pyversions/orriven.svg)](https://pypi.org/project/orriven/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/HiItsRage/orriven/blob/main/LICENSE)
 
 **Orriven** is an open-source multi-agent AI workbench and interactive simulation studio—run from your terminal (`orriven`) or a local browser workbench (`orriven ui`).
 
@@ -24,10 +28,10 @@ Use it to plan and execute software projects with a team of specialist AI agents
 
 ## Requirements
 
-- **Python 3.12 or 3.13**
-- **`uv`** ([docs.astral.sh/uv](https://docs.astral.sh/uv/))
+- **Windows 10/11**, **Linux**, or **macOS** *(for one-line installs, no Python setup required)*
 - **Git** (for repo sessions, branches, and diff views)
 - **Optional:**
+  - **Python 3.12 or 3.13** if installing directly with `pip` / `pipx`
   - An AI API key (Gemini, OpenAI, Anthropic, NVIDIA NIM, Groq, DeepSeek, OpenRouter, etc.) **or** a local **Ollama**, **LM Studio**, or **vLLM** server
   - **Docker** (only needed for `--sandbox docker`)
 
@@ -35,35 +39,81 @@ Use it to plan and execute software projects with a team of specialist AI agents
 
 ## Installation
 
-Install `orriven` globally with `uv`:
+### Quick Install (No Prerequisites Required)
 
-```bash
-uv tool install "git+https://github.com/HiItsRage/orriven.git#egg=orriven[all]"
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/HiItsRage/orriven/main/install.ps1 | iex
 ```
 
-Or install without optional extras (`vectors`, `mcp`, `docker`):
+*(From `cmd.exe`: `powershell -c "irm https://raw.githubusercontent.com/HiItsRage/orriven/main/install.ps1 | iex"`)*
+
+**Linux / macOS:**
 
 ```bash
-uv tool install "git+https://github.com/HiItsRage/orriven.git"
+curl -fsSL https://raw.githubusercontent.com/HiItsRage/orriven/main/install.sh | bash
 ```
+
+### Install from PyPI (`uv` / `pipx` / `pip`)
+
+The PyPI package includes both the CLI/TUI and the compiled Web Workbench UI (no Node.js required):
+
+```bash
+# Isolated install via uv (automatically uses Python 3.13):
+uv tool install --python 3.13 "orriven[all]"
+
+# Isolated install via pipx (Python 3.12+):
+pipx install "orriven[all]"
+
+# Standard pip install (Python 3.12+):
+pip install "orriven[all]"
+```
+
+### Upgrade or Uninstall
+
+```bash
+# Upgrade
+uv tool upgrade orriven          # or: pipx upgrade orriven / pip install -U "orriven[all]"
+
+# Uninstall
+uv tool uninstall orriven        # or: pipx uninstall orriven / pip uninstall orriven
+```
+
+*(If you installed a standalone GitHub Release binary via `install.sh` / `install.ps1`, re-run the same command to upgrade, or remove `~/.local/bin/orriven` + `~/.local/share/orriven` on Linux/macOS or `%LOCALAPPDATA%\Programs\Orriven` on Windows.)*
 
 <details>
-<summary>Optional extras &amp; installing from a local clone</summary>
+<summary>Optional extras, Debian package (.deb) &amp; installing from source</summary>
 
 - `vectors` — local vector recall (`sqlite-vec`)
 - `mcp` — Model Context Protocol (MCP) tool server support
 - `docker` — Docker container sandbox support
 - `all` — includes `vectors`, `mcp`, and `docker`
 
-To install from a local clone:
+Install core dependencies only:
+
+```bash
+pip install orriven
+```
+
+Debian / Ubuntu standalone `.deb` packages are attached on [GitHub Releases](https://github.com/HiItsRage/orriven/releases):
+
+```bash
+sudo apt install ./orriven_*_amd64.deb
+```
+
+Build and install from a local clone (requires Python 3.12+, `uv`, and Node.js 22+ for the Web Workbench UI):
 
 ```bash
 git clone https://github.com/HiItsRage/orriven.git
 cd orriven
+uv sync --all-extras
+npm --prefix web ci
+uv run python scripts/sync_static_ui.py
 uv tool install --editable ".[all]"
 ```
 
-For development setup and running tests, see [CONTRIBUTING.md](./CONTRIBUTING.md).
+For development setup and running tests, see [CONTRIBUTING.md](https://github.com/HiItsRage/orriven/blob/main/CONTRIBUTING.md).
 
 </details>
 
@@ -182,6 +232,6 @@ By default, Orriven stores state in `~/.orriven/` (override with `ORRIVEN_HOME`)
 
 ## Contributing & License
 
-Want to contribute, explore how Orriven is structured, or run the test suite? See [CONTRIBUTING.md](./CONTRIBUTING.md).
+Want to contribute, explore how Orriven is structured, or run the test suite? See [CONTRIBUTING.md](https://github.com/HiItsRage/orriven/blob/main/CONTRIBUTING.md).
 
-Licensed under the [MIT License](./LICENSE).
+Licensed under the [MIT License](https://github.com/HiItsRage/orriven/blob/main/LICENSE).

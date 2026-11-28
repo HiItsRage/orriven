@@ -45,8 +45,17 @@ React 19, TypeScript, Vite, Tailwind CSS v4, Three.js (`@react-three/fiber` / `d
 
 ```bash
 uv sync --all-extras --dev
-uv run ruff check src tests scripts --ignore E501
+uv run ruff check src tests scripts
 uv run pytest -v --tb=short
+```
+
+Optional standalone binary packaging check:
+
+```bash
+uv sync --all-extras --group package
+uv run python scripts/sync_static_ui.py
+uv run --group package pyinstaller --noconfirm --clean scripts/orriven.spec
+uv run python scripts/build_bundles.py
 ```
 
 Optional strict type-checking (point Pyright at the active `.venv` interpreter):
