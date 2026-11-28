@@ -61,7 +61,12 @@ jobs:
           cache: "npm"
           cache-dependency-path: web/package-lock.json
       - if: runner.os == 'Windows'
-        run: choco install innosetup --no-progress -y
+        shell: pwsh
+        run: |
+          $iscc = "${env:PROGRAMFILES(X86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
       - run: uv python install "3.13"
       - run: uv sync --all-extras --group package --python "3.13"
       - working-directory: web
@@ -99,7 +104,7 @@ jobs:
           mkdir -p upload
           mv release-artifacts/* upload/
           (cd upload && sha256sum * > SHA256SUMS.txt)
-          uv run python scripts/generate_manifests.py upload upload/manifests
+          uv run --no-project python scripts/generate_manifests.py upload upload/manifests
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
