@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new capability, integration, or UI improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or problem would this improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: How should this work from the user's perspective?
+    validations:
+      required: true

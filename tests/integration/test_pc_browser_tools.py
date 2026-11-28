@@ -568,12 +568,12 @@ async def test_agent_runtime_parallel_waves_execute_concurrently(tmp_path: Path)
 
     class _SlowPC(PCTools):
         async def inspect(self, action: str, **kwargs: Any) -> str:
-            await asyncio.sleep(0.12)
+            await asyncio.sleep(0.30)
             return f"pc:{action}"
 
     class _SlowBrowser(BrowserHub):
         async def tabs(self, action: str, **kwargs: Any) -> str:
-            await asyncio.sleep(0.12)
+            await asyncio.sleep(0.30)
             return "tab_fast"
 
     db = Database(tmp_path / "test.db")
@@ -675,7 +675,7 @@ async def test_agent_runtime_parallel_waves_execute_concurrently(tmp_path: Path)
         assert res.summary == "All done"
         assert "result.txt" in res.files_touched
         assert (tmp_path / "result.txt").read_text(encoding="utf-8") == "merged"
-        assert elapsed < 0.22
+        assert elapsed < 0.50
     finally:
         await db.close()
 

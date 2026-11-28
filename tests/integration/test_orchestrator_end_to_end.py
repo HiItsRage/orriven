@@ -783,7 +783,7 @@ async def test_continuous_parallel_scheduler_no_wave_barrier_and_live_comms(
             timing.setdefault(f"{key}_start", time.monotonic())
             try:
                 if key == "slow_b":
-                    await asyncio.sleep(0.35)
+                    await asyncio.sleep(0.65)
                 elif key == "peer_c":
                     await asyncio.sleep(0.05)
                 else:

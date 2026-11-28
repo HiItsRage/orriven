@@ -9,6 +9,8 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 .pyright/
+.hypothesis/
+.nox/
 .coverage
 .coverage.*
 coverage.xml
@@ -19,7 +21,13 @@ develop-eggs/
 eggs/
 .eggs/
 *.egg-info/
+pip-wheel-metadata/
+.dmypy.json
+dmypy.json
 .tox/
+*.deb
+*.rpm
+*.msi
 
 # Node / Web Workbench / Playwright
 node_modules/
@@ -33,6 +41,8 @@ web/playwright/.cache/
 playwright-report/
 test-results/
 blob-report/
+playwright/.auth/
+.playwright-mcp/
 web/e2e-second-folder/
 *.tsbuildinfo
 src/orriven/server/static/
@@ -58,5 +68,10 @@ SDD/
 !.env.example
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
 .DS_Store
 Thumbs.db
+Desktop.ini
+*.Zone.Identifier

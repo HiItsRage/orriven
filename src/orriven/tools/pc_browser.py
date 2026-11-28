@@ -408,6 +408,8 @@ def _win_is_orriven_ui_title(title: str) -> bool:
 def _win_list_browser_windows(
     title_hint: str = "", pid_hint: int | None = None
 ) -> list[dict[str, Any]]:
+    if sys.platform != "win32":
+        return []
     u32 = _win_user32()
     if u32 is None:
         return []
@@ -558,6 +560,8 @@ def _extract_exec_path(command: str) -> Path | None:
 
 
 def _detect_windows_default_browser() -> BrowserInstall | None:
+    if sys.platform != "win32":
+        return None
     try:
         import winreg
     except ImportError:

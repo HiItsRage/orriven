@@ -438,6 +438,8 @@ class DesktopTools:
         )
 
     def _enum_windows_win(self) -> list[DesktopWindow]:
+        if sys.platform != "win32":
+            return []
         _ensure_win_dpi_aware()
         try:
             user32, _, kernel32 = _win_apis()
