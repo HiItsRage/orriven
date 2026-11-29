@@ -44,15 +44,15 @@ Use it to plan and execute software projects with a team of specialist AI agents
 **Windows (PowerShell):**
 
 ```powershell
-irm https://raw.githubusercontent.com/HiItsRage/orriven/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/HiItsRage/orriven/main/scripts/install.ps1 | iex
 ```
 
-*(From `cmd.exe`: `powershell -c "irm https://raw.githubusercontent.com/HiItsRage/orriven/main/install.ps1 | iex"`)*
+*(From `cmd.exe`: `powershell -c "irm https://raw.githubusercontent.com/HiItsRage/orriven/main/scripts/install.ps1 | iex"`)*
 
 **Linux / macOS:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/HiItsRage/orriven/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/HiItsRage/orriven/main/scripts/install.sh | bash
 ```
 
 ### Install from PyPI (`uv` / `pipx` / `pip`)
@@ -80,7 +80,7 @@ uv tool upgrade orriven          # or: pipx upgrade orriven / pip install -U "or
 uv tool uninstall orriven        # or: pipx uninstall orriven / pip uninstall orriven
 ```
 
-*(If you installed a standalone GitHub Release binary via `install.sh` / `install.ps1`, re-run the same command to upgrade, or remove `~/.local/bin/orriven` + `~/.local/share/orriven` on Linux/macOS or `%LOCALAPPDATA%\Programs\Orriven` on Windows.)*
+*(If you installed a standalone GitHub Release binary via `scripts/install.sh` / `scripts/install.ps1`, re-run the same command to upgrade, or remove `~/.local/bin/orriven` + `~/.local/share/orriven` on Linux/macOS or `%LOCALAPPDATA%\Programs\Orriven` on Windows.)*
 
 <details>
 <summary>Optional extras, Debian package (.deb) &amp; installing from source</summary>

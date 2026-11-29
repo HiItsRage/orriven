@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Orriven one-line installer for Linux & macOS.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/HiItsRage/orriven/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/HiItsRage/orriven/main/scripts/install.sh | bash
 set -eu
 
 REPO="HiItsRage/orriven"

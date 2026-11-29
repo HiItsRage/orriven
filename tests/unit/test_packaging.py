@@ -59,8 +59,8 @@ def test_frozen_helpers_and_web_dist_resolution(tmp_path: Path, monkeypatch) -> 
 
 
 def test_one_liner_installers_valid() -> None:
-    sh_path = ROOT / "install.sh"
-    ps1_path = ROOT / "install.ps1"
+    sh_path = ROOT / "scripts" / "install.sh"
+    ps1_path = ROOT / "scripts" / "install.ps1"
     assert sh_path.is_file()
     assert ps1_path.is_file()
 

@@ -1,6 +1,6 @@
 # Orriven one-line installer for Windows (PowerShell).
 # Usage:
-#   powershell -c "irm https://raw.githubusercontent.com/HiItsRage/orriven/main/install.ps1 | iex"
+#   powershell -c "irm https://raw.githubusercontent.com/HiItsRage/orriven/main/scripts/install.ps1 | iex"
 
 param(
     [string]$Version = $(if ($env:ORRIVEN_VERSION) { $env:ORRIVEN_VERSION } else { "latest" }),

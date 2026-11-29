@@ -41,7 +41,7 @@ body:
     attributes:
       label: Install method
       options:
-        - One-line installer (install.ps1 / install.sh)
+        - One-line installer (scripts/install.ps1 / scripts/install.sh)
         - PyPI (uv / pipx / pip)
         - GitHub Release (.exe / .deb / archive)
         - Local source clone
