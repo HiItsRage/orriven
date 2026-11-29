@@ -238,3 +238,92 @@ def test_normal_chat_session_remains_detached_from_simulation_mode(tmp_path: Pat
         assert not any(e["event_type"] == "simulation_environment" for e in detail["events"])
         assert (proj_dir / "notes.md").is_file()
         assert client.get("/api/simulations").json() == []
+
+
+def test_simulation_chat_stream_emits_user_saved_steps_typing_deltas_and_done(
+    tmp_path: Path,
+) -> None:
+    home_dir = tmp_path / ".orriven"
+    proj_dir = tmp_path / "sim_stream_proj"
+    proj_dir.mkdir()
+    settings = OrrivenSettings(home_dir=home_dir)
+
+    async def transport(
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> LLMResponse:
+        del temperature, max_tokens, tools
+        tool_msgs = [m for m in messages if m.get("role") == "tool"]
+        if not tool_msgs:
+            return LLMResponse(
+                model=model,
+                tier="architect",
+                content="",
+                raw_tool_calls=[
+                    {
+                        "id": "sim_c1",
+                        "name": "sim_design_world",
+                        "arguments": {
+                            "title": "Stream Harbor",
+                            "biome": "island",
+                            "ground_style": "ocean_island",
+                            "view_mode": "3d",
+                            "active_systems": ["physics_kinematics"],
+                        },
+                    }
+                ],
+                usage=TokenUsage(total_tokens=20, cost_usd=0.0001),
+            )
+        return LLMResponse(
+            model=model,
+            tier="specialist",
+            content="Stream Harbor is initialized and ready to step.",
+            usage=TokenUsage(total_tokens=25, cost_usd=0.0001),
+        )
+
+    app = create_app(
+        settings=settings,
+        llm_router=LLMRouter(transport=transport),
+        default_project_root=proj_dir,
+    )
+    with TestClient(app) as client:
+        sim = client.post("/api/simulations", json={"blank": True}).json()["simulation"]
+        sid = sim["sim_id"]
+
+        streamed_events: list[dict[str, Any]] = []
+        with client.stream(
+            "POST",
+            f"/api/simulations/{sid}/message/stream",
+            json={"content": "Build a coastal harbor simulation"},
+        ) as resp:
+            assert resp.status_code == 200
+            for raw_line in resp.iter_lines():
+                if raw_line.startswith("data: "):
+                    streamed_events.append(json.loads(raw_line[6:]))
+
+        types = [evt["type"] for evt in streamed_events]
+        assert types[0] == "user_saved"
+        assert streamed_events[0]["message"]["role"] == "user"
+        assert streamed_events[0]["message"]["content"] == "Build a coastal harbor simulation"
+        assert "run_started" in types
+        assert "events" in types
+        assert "typing_delta" in types
+        assert types[-1] == "done"
+
+        deltas = "".join(evt["delta"] for evt in streamed_events if evt["type"] == "typing_delta")
+        assert deltas == "Stream Harbor is initialized and ready to step."
+
+        acting_steps = [
+            evt
+            for evt in streamed_events
+            if evt["type"] == "step" and evt.get("kind") == "acting"
+        ]
+        assert any(s.get("status") == "running" for s in acting_steps)
+        assert any(s.get("status") == "done" for s in acting_steps)
+
+        done_evt = streamed_events[-1]
+        assert done_evt["message"]["content"] == "Stream Harbor is initialized and ready to step."
+        assert len(done_evt["messages"]) == 2

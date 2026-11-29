@@ -32,6 +32,8 @@ import type {
   SimPerturbPayload,
   SimWorkspaceFile,
   SimulationEventRecord,
+  SimulationLiveStep,
+  SimulationLiveTurnState,
   SimulationMessageRecord,
   SimulationRecord,
   SimulationRunRecord,
@@ -50,6 +52,7 @@ export function SimulationStudio({
   const [activeSim, setActiveSim] = useState<SimulationRecord | null>(null);
   const [events, setEvents] = useState<SimulationEventRecord[]>([]);
   const [messages, setMessages] = useState<SimulationMessageRecord[]>([]);
+  const [pendingMessages, setPendingMessages] = useState<SimulationMessageRecord[]>([]);
   const [runs, setRuns] = useState<SimulationRunRecord[]>([]);
   const [assets, setAssets] = useState<SimAssetRecord[]>([]);
   const [files, setFiles] = useState<SimWorkspaceFile[]>([]);
@@ -60,11 +63,16 @@ export function SimulationStudio({
   const [bottomOpen, setBottomOpen] = useState(false);
   const [runBusy, setRunBusy] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
-  const [streamingSteps, setStreamingSteps] = useState<string[]>([]);
+  const [liveTurn, setLiveTurn] = useState<SimulationLiveTurnState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const activeSimIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    activeSimIdRef.current = activeSim?.sim_id ?? null;
+  }, [activeSim?.sim_id]);
 
   const applyDetail = useCallback(
     (detail: {
@@ -75,6 +83,7 @@ export function SimulationStudio({
       assets?: SimAssetRecord[];
       files?: SimWorkspaceFile[];
     }) => {
+      activeSimIdRef.current = detail.simulation.sim_id;
       setActiveSim(detail.simulation);
       setEvents(detail.events);
       if (detail.messages) setMessages(detail.messages);
@@ -96,6 +105,10 @@ export function SimulationStudio({
   const selectSimulation = useCallback(
     async (simId: string) => {
       setErrorMsg(null);
+      abortRef.current?.abort();
+      setPendingMessages([]);
+      setLiveTurn(null);
+      setRunBusy(false);
       try {
         const detail = await simApi.getSimulation(simId);
         applyDetail(detail);
@@ -125,14 +138,14 @@ export function SimulationStudio({
     simApi
       .listSimulations()
       .then(async (list) => {
-        if (!active) return;
+        if (!active || activeSimIdRef.current) return;
         setSimulations(list);
         if (list.length > 0) {
           const detail = await simApi.getSimulation(list[0].sim_id);
-          if (active) applyDetail(detail);
+          if (active && !activeSimIdRef.current) applyDetail(detail);
         } else {
           const created = await simApi.createSimulation({ blank: true });
-          if (active) applyDetail(created);
+          if (active && !activeSimIdRef.current) applyDetail(created);
         }
       })
       .catch((err) => {
@@ -152,41 +165,126 @@ export function SimulationStudio({
     content: string,
     attachments?: SimAssetUploadInput[]
   ) => {
-    let targetSimId = activeSim?.sim_id;
-    if (!targetSimId) {
-      const created = await createNewSimulation();
-      if (!created) return;
-      targetSimId = created.sim_id;
-    }
-
-    setErrorMsg(null);
-    setRunBusy(true);
-    setStreamingSteps([]);
     const displayText =
       content ||
       (attachments?.length
         ? `Uploaded asset(s): ${attachments.map((a) => a.name).join(", ")}`
         : "");
+    const optimisticId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    const optimisticAssets: SimAssetRecord[] | undefined = attachments?.length
+      ? attachments.map((att, idx) => {
+          const lower = att.name.toLowerCase();
+          const kind: SimAssetRecord["kind"] =
+            att.mime_type?.startsWith("image/") || /\.(png|jpe?g|webp|gif|svg)$/i.test(lower)
+              ? "image"
+              : /\.(glb|gltf|obj|stl|mtl)$/i.test(lower)
+                ? "model_3d"
+                : "data";
+          return {
+            asset_id: `local_ast_${idx}_${Date.now()}`,
+            name: att.name,
+            path: att.name,
+            kind,
+            mime_type: att.mime_type ?? "application/octet-stream",
+            size_bytes: att.size_bytes ?? 0,
+            url: att.data_url ?? "",
+            preview_data_url: att.data_url,
+            created_at: nowIso,
+          };
+        })
+      : undefined;
+
+    let targetSimId = activeSim?.sim_id ?? activeSimIdRef.current;
+    const optimisticSimId = targetSimId ?? "__pending__";
     const optimisticUser: SimulationMessageRecord = {
-      message_id: `local_${Date.now()}`,
-      sim_id: targetSimId,
+      message_id: optimisticId,
+      sim_id: optimisticSimId,
       role: "user",
       content: displayText,
-      created_at: new Date().toISOString(),
+      assets: optimisticAssets,
+      created_at: nowIso,
+      pending: true,
     };
-    setMessages((prev) => [...prev, optimisticUser]);
 
+    // Show the user bubble and live assistant thinking state on the very first frame.
+    setErrorMsg(null);
+    setRunBusy(true);
+    setPendingMessages((prev) => [...prev, optimisticUser]);
+    setLiveTurn({
+      simId: optimisticSimId,
+      status: "thinking",
+      steps: [],
+      draftReply: "",
+    });
+
+    if (!targetSimId) {
+      const created = await createNewSimulation();
+      if (!created) {
+        setPendingMessages((prev) => prev.filter((m) => m.message_id !== optimisticId));
+        setLiveTurn(null);
+        setRunBusy(false);
+        return;
+      }
+      targetSimId = created.sim_id;
+      setPendingMessages((prev) =>
+        prev.map((m) => (m.message_id === optimisticId ? { ...m, sim_id: targetSimId! } : m))
+      );
+      setLiveTurn((prev) => (prev ? { ...prev, simId: targetSimId! } : null));
+    }
+
+    const activeTargetId = targetSimId;
     const controller = new AbortController();
     abortRef.current = controller;
+    let recordedSteps: SimulationLiveStep[] = [];
     try {
       await simApi.streamMessage(
-        targetSimId,
+        activeTargetId,
         content,
         {
-          onStep: (label) => {
-            setStreamingSteps((prev) => [...prev.slice(-14), label]);
+          onUserSaved: (savedMsg) => {
+            setPendingMessages((prev) => prev.filter((m) => m.message_id !== optimisticId));
+            if (activeSimIdRef.current === activeTargetId) {
+              setMessages((prev) =>
+                prev.some((m) => m.message_id === savedMsg.message_id)
+                  ? prev
+                  : [...prev, savedMsg]
+              );
+            }
+          },
+          onStep: (incoming) => {
+            const idx = recordedSteps.findIndex((s) => s.step_id === incoming.step_id);
+            recordedSteps =
+              idx >= 0
+                ? recordedSteps.map((s, i) => (i === idx ? incoming : s))
+                : [...recordedSteps, incoming];
+            if (activeSimIdRef.current !== activeTargetId) return;
+            setLiveTurn((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                status: incoming.kind,
+                steps: recordedSteps,
+              };
+            });
+          },
+          onTypingDelta: (delta) => {
+            if (activeSimIdRef.current !== activeTargetId) return;
+            setLiveTurn((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                status: "typing",
+                draftReply: prev.draftReply + delta,
+              };
+            });
+          },
+          onTypingReset: () => {
+            if (activeSimIdRef.current !== activeTargetId) return;
+            setLiveTurn((prev) => (prev ? { ...prev, draftReply: "" } : prev));
           },
           onEvents: ({ simulation, events: newEvs }) => {
+            if (activeSimIdRef.current !== simulation.sim_id) return;
             setActiveSim(simulation);
             setSimulations((prev) =>
               prev.map((s) => (s.sim_id === simulation.sim_id ? simulation : s))
@@ -194,8 +292,17 @@ export function SimulationStudio({
             setEvents((prev) => [...prev, ...newEvs]);
           },
           onDone: (payload) => {
-            if (payload.simulation) {
+            setPendingMessages((prev) => prev.filter((m) => m.message_id !== optimisticId));
+            setLiveTurn(null);
+            if (payload.simulation && activeSimIdRef.current === activeTargetId) {
               applyDetail(payload);
+            } else if (payload.message && activeSimIdRef.current === activeTargetId) {
+              const savedReply = payload.message;
+              setMessages((prev) =>
+                prev.some((m) => m.message_id === savedReply.message_id)
+                  ? prev
+                  : [...prev, savedReply]
+              );
             }
           },
           onError: (detail) => {
@@ -211,8 +318,9 @@ export function SimulationStudio({
       }
     } finally {
       abortRef.current = null;
+      setPendingMessages((prev) => prev.filter((m) => m.message_id !== optimisticId));
+      setLiveTurn((prev) => (prev?.simId === activeTargetId ? null : prev));
       setRunBusy(false);
-      setStreamingSteps([]);
     }
   };
 
@@ -221,6 +329,8 @@ export function SimulationStudio({
     if (activeSim) {
       await simApi.cancelRun(activeSim.sim_id).catch(() => undefined);
     }
+    setPendingMessages([]);
+    setLiveTurn(null);
     setRunBusy(false);
   };
 
@@ -347,6 +457,13 @@ export function SimulationStudio({
     [runs]
   );
 
+  const displayedMessages = useMemo(() => {
+    const activeId = activeSim?.sim_id;
+    const scopedPending = pendingMessages.filter(
+      (m) => m.sim_id === "__pending__" || !activeId || m.sim_id === activeId
+    );
+    return scopedPending.length > 0 ? [...messages, ...scopedPending] : messages;
+  }, [activeSim?.sim_id, messages, pendingMessages]);
   const activeSystems = activeSim?.environment?.active_systems ?? [];
   const activeLaws = activeSim?.environment?.laws ?? [];
   const activeParams = activeSim?.environment?.parameters ?? {};
@@ -557,9 +674,9 @@ export function SimulationStudio({
           <div className="h-[46vh] w-full shrink-0 md:h-full md:w-[390px] lg:w-[410px]">
             <SimulationChatPanel
               simulation={activeSim}
-              messages={messages}
+              messages={displayedMessages}
               runs={runs}
-              streamingSteps={streamingSteps}
+              liveTurn={liveTurn}
               busy={runBusy}
               onSendMessage={handleSendMessage}
               onCancelRun={handleCancelRun}

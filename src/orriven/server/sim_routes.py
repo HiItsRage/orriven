@@ -288,7 +288,14 @@ def create_sim_router(
                 if not task.done():
                     task.cancel()
 
-        return StreamingResponse(_event_gen(), media_type="text/event-stream")
+        return StreamingResponse(
+            _event_gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @router.post("/{sim_id}/cancel")
     async def cancel_simulation_run(sim_id: str) -> dict[str, Any]:

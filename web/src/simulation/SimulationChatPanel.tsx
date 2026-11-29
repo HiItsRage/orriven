@@ -1,8 +1,10 @@
 import {
   Box,
+  Check,
   ChevronDown,
   ChevronRight,
   FileCode,
+  Loader2,
   PanelLeftClose,
   Paperclip,
   Send,
@@ -23,6 +25,7 @@ import { RichMarkup } from "../components/RichMarkup";
 import { StatusIndicator } from "../components/StatusIndicator";
 import type {
   SimAssetUploadInput,
+  SimulationLiveTurnState,
   SimulationMessageRecord,
   SimulationRecord,
   SimulationRunRecord,
@@ -67,7 +70,7 @@ export interface SimulationChatPanelProps {
   simulation: SimulationRecord | null;
   messages: SimulationMessageRecord[];
   runs: SimulationRunRecord[];
-  streamingSteps: string[];
+  liveTurn: SimulationLiveTurnState | null;
   busy: boolean;
   onSendMessage: (
     content: string,
@@ -81,7 +84,7 @@ export function SimulationChatPanel({
   simulation,
   messages,
   runs,
-  streamingSteps,
+  liveTurn,
   busy,
   onSendMessage,
   onCancelRun,
@@ -100,7 +103,7 @@ export function SimulationChatPanel({
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length, streamingSteps.length]);
+  }, [messages.length, liveTurn?.steps.length, liveTurn?.draftReply, busy]);
 
   useEffect(() => {
     setStagedAssets([]);
@@ -227,7 +230,7 @@ export function SimulationChatPanel({
 
       {/* Scrollable Conversation Timeline */}
       <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {messages.length === 0 && !busy ? (
+        {messages.length === 0 && !busy && !liveTurn ? (
           <div className="space-y-5 py-6">
             <div className="space-y-1">
               <div className="text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
@@ -259,34 +262,45 @@ export function SimulationChatPanel({
           messages.map((msg) => {
             if (msg.role === "user") {
               return (
-                <div key={msg.message_id} className="group/user flex justify-end">
+                <div
+                  key={msg.message_id}
+                  data-role="user-bubble"
+                  className="group/user flex justify-end"
+                >
                   <div className="max-w-[85%] rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-[13px] text-[var(--text-primary)]">
                     {msg.assets && msg.assets.length > 0 && (
                       <div className="mb-2 flex flex-wrap gap-1.5">
-                        {msg.assets.map((ast) => (
-                          <div
-                            key={ast.asset_id}
-                            className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)]/85 px-2 py-1 text-[10.5px]"
-                          >
-                            {ast.kind === "image" ? (
-                              <img
-                                src={ast.url}
-                                alt={ast.name}
-                                className="h-5 w-5 rounded object-cover"
-                              />
-                            ) : ast.kind === "model_3d" ? (
-                              <Box className="h-3.5 w-3.5 text-[var(--accent)]" />
-                            ) : (
-                              <FileCode className="h-3.5 w-3.5 text-[var(--signal-teal)]" />
-                            )}
-                            <span className="mono max-w-[140px] truncate">{ast.name}</span>
-                          </div>
-                        ))}
+                        {msg.assets.map((ast) => {
+                          const imgSrc = ast.preview_data_url || ast.url;
+                          return (
+                            <div
+                              key={ast.asset_id}
+                              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)]/85 px-2 py-1 text-[10.5px]"
+                            >
+                              {ast.kind === "image" && imgSrc ? (
+                                <img
+                                  src={imgSrc}
+                                  alt={ast.name}
+                                  className="h-5 w-5 rounded object-cover"
+                                />
+                              ) : ast.kind === "model_3d" ? (
+                                <Box className="h-3.5 w-3.5 text-[var(--accent)]" />
+                              ) : (
+                                <FileCode className="h-3.5 w-3.5 text-[var(--signal-teal)]" />
+                              )}
+                              <span className="mono max-w-[140px] truncate">{ast.name}</span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                     <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
                     <div className="mt-1 flex justify-end text-[9.5px] text-[var(--text-muted)] opacity-55">
-                      <span className="mono tabular">{msg.created_at.slice(11, 19)}</span>
+                      {msg.pending ? (
+                        <span className="mono">Sending...</span>
+                      ) : (
+                        <span className="mono tabular">{msg.created_at.slice(11, 19)}</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -349,14 +363,18 @@ export function SimulationChatPanel({
           })
         )}
 
-        {busy && (
-          <div data-role="orriven-sim-live" className="space-y-2 py-1 text-[12.5px]">
+        {(busy || liveTurn) && (
+          <div data-role="orriven-sim-live" className="space-y-2 py-1 text-[13px] leading-[1.6]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[11.5px]">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--signal-teal)]" />
                 <span className="font-medium text-[var(--signal-teal)]">Orriven</span>
                 <span className="mono text-[10px] text-[var(--text-muted)]">
-                  simulating...
+                  {liveTurn?.status === "typing"
+                    ? "typing..."
+                    : liveTurn?.status === "acting"
+                      ? "building..."
+                      : "thinking..."}
                 </span>
               </div>
               <button
@@ -369,13 +387,40 @@ export function SimulationChatPanel({
                 <span>Stop</span>
               </button>
             </div>
-            {streamingSteps.length > 0 && (
-              <div className="ml-3 space-y-1 border-l border-[var(--border-subtle)] pl-3 text-[11px] text-[var(--text-secondary)]">
-                {streamingSteps.slice(-6).map((label, i) => (
-                  <div key={i} className="mono truncate text-[10.5px]">
-                    {label}
-                  </div>
-                ))}
+            {liveTurn && liveTurn.steps.length > 0 && (
+              <div className="ml-1 space-y-0.5 border-l border-[var(--border-hairline)] pl-2.5">
+                {liveTurn.steps.slice(-8).map((step) => {
+                  const running = step.status === "running";
+                  return (
+                    <div
+                      key={step.step_id}
+                      className={`flex items-center gap-2 py-0.5 text-[10.5px] leading-snug ${
+                        running
+                          ? "text-[var(--text-secondary)]"
+                          : "text-[var(--text-muted)] opacity-65"
+                      }`}
+                    >
+                      {running ? (
+                        <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin text-[var(--signal-teal)]" />
+                      ) : (
+                        <Check className="h-2.5 w-2.5 shrink-0 text-[var(--text-muted)] opacity-70" />
+                      )}
+                      <span className="mono truncate">{step.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {liveTurn?.draftReply ? (
+              <div className="space-y-1">
+                <RichMarkup content={liveTurn.draftReply} />
+                <span className="inline-block h-3.5 w-[2px] animate-pulse bg-[var(--signal-teal)]" />
+              </div>
+            ) : (
+              <div className="flex items-center gap-1 pt-0.5 opacity-75">
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--signal-teal)] [animation-delay:-0.3s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--signal-teal)] [animation-delay:-0.15s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--signal-teal)]" />
               </div>
             )}
           </div>

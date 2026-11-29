@@ -87,6 +87,7 @@ export interface SimAssetRecord {
   mime_type: string;
   size_bytes: number;
   url: string;
+  preview_data_url?: string;
   created_at: string;
 }
 
@@ -176,6 +177,22 @@ export interface SimulationMessageRecord {
   content: string;
   assets?: SimAssetRecord[];
   created_at: string;
+  pending?: boolean;
+}
+
+export interface SimulationLiveStep {
+  step_id: string;
+  kind: "thinking" | "acting" | "typing";
+  label: string;
+  status: "running" | "done";
+  detail?: string;
+}
+
+export interface SimulationLiveTurnState {
+  simId: string;
+  status: "thinking" | "acting" | "typing";
+  steps: SimulationLiveStep[];
+  draftReply: string;
 }
 
 export interface SimulationRunStep {

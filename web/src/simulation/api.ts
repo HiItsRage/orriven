@@ -8,6 +8,7 @@ import type {
   SimulationControlResponse,
   SimulationDetailResponse,
   SimulationEventRecord,
+  SimulationLiveStep,
   SimulationMessageRecord,
   SimulationPreset,
   SimulationRecord,
@@ -34,8 +35,11 @@ async function simJsonRequest<T>(
 }
 
 export interface SimStreamCallbacks {
+  onUserSaved?: (message: SimulationMessageRecord) => void;
   onRunStarted?: (run: SimulationRunRecord) => void;
-  onStep?: (label: string) => void;
+  onStep?: (step: SimulationLiveStep) => void;
+  onTypingDelta?: (delta: string) => void;
+  onTypingReset?: () => void;
   onEvents?: (payload: {
     simulation: SimulationRecord;
     events: SimulationEventRecord[];
@@ -122,44 +126,77 @@ export const simApi = {
 
     const decoder = new TextDecoder();
     let buffer = "";
+    let stepSeq = 0;
+
+    const dispatchBlock = (block: string) => {
+      for (const line of block.split(/\r?\n/)) {
+        if (!line.startsWith("data: ")) continue;
+        const rawJson = line.slice(6).trim();
+        if (!rawJson) continue;
+        let evt: Record<string, unknown>;
+        try {
+          evt = JSON.parse(rawJson) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        const t = String(evt.type ?? "");
+        if (t === "user_saved" && evt.message) {
+          callbacks.onUserSaved?.(evt.message as SimulationMessageRecord);
+        } else if (t === "run_started" && evt.run) {
+          callbacks.onRunStarted?.(evt.run as SimulationRunRecord);
+        } else if (t === "step" && typeof evt.label === "string") {
+          stepSeq += 1;
+          const kindRaw = String(evt.kind ?? "thinking");
+          const kind: SimulationLiveStep["kind"] =
+            kindRaw === "acting" || kindRaw === "typing" ? kindRaw : "thinking";
+          const status: SimulationLiveStep["status"] =
+            evt.status === "done" ? "done" : "running";
+          callbacks.onStep?.({
+            step_id:
+              typeof evt.step_id === "string" && evt.step_id
+                ? evt.step_id
+                : `step_${stepSeq}`,
+            kind,
+            label: evt.label,
+            status,
+            detail: typeof evt.detail === "string" ? evt.detail : undefined,
+          });
+        } else if (t === "typing_delta" && typeof evt.delta === "string") {
+          callbacks.onTypingDelta?.(evt.delta);
+        } else if (t === "typing_reset") {
+          callbacks.onTypingReset?.();
+        } else if (t === "events" && evt.simulation && Array.isArray(evt.events)) {
+          callbacks.onEvents?.({
+            simulation: evt.simulation as SimulationRecord,
+            events: evt.events as SimulationEventRecord[],
+          });
+        } else if (t === "done") {
+          callbacks.onDone?.(
+            evt as unknown as SimulationDetailResponse & {
+              message?: SimulationMessageRecord;
+              run?: SimulationRunRecord;
+            }
+          );
+        } else if (t === "error") {
+          callbacks.onError?.(String(evt.detail ?? "Simulation turn failed"));
+        }
+      }
+    };
+
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split("\n\n");
+      const blocks = buffer.split(/\r?\n\r?\n/);
       buffer = blocks.pop() ?? "";
       for (const block of blocks) {
-        for (const line of block.split("\n")) {
-          if (!line.startsWith("data: ")) continue;
-          const rawJson = line.slice(6).trim();
-          if (!rawJson) continue;
-          let evt: Record<string, unknown>;
-          try {
-            evt = JSON.parse(rawJson) as Record<string, unknown>;
-          } catch {
-            continue;
-          }
-          const t = String(evt.type ?? "");
-          if (t === "run_started" && evt.run) {
-            callbacks.onRunStarted?.(evt.run as SimulationRunRecord);
-          } else if (t === "step" && typeof evt.label === "string") {
-            callbacks.onStep?.(evt.label);
-          } else if (t === "events" && evt.simulation && Array.isArray(evt.events)) {
-            callbacks.onEvents?.({
-              simulation: evt.simulation as SimulationRecord,
-              events: evt.events as SimulationEventRecord[],
-            });
-          } else if (t === "done") {
-            callbacks.onDone?.(
-              evt as unknown as SimulationDetailResponse & {
-                message?: SimulationMessageRecord;
-                run?: SimulationRunRecord;
-              }
-            );
-          } else if (t === "error") {
-            callbacks.onError?.(String(evt.detail ?? "Simulation turn failed"));
-          }
-        }
+        dispatchBlock(block);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const block of buffer.split(/\r?\n\r?\n/)) {
+        dispatchBlock(block);
       }
     }
   },

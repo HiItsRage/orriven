@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from orriven.core.models import utc_now
 from orriven.core.proc import build_python_exec_command
-from orriven.llm.router import LLMMessage, LLMRouter
+from orriven.llm.router import LLMMessage, LLMRouter, llm_retry_scope
 from orriven.simulation.assets import (
     generate_external_image_asset,
     save_gltf_asset,
@@ -1100,6 +1100,8 @@ class SimulationRunner:
             assets=stored_assets,
         )
         await self.db.add_sim_message(user_msg)
+        if emit is not None:
+            await emit({"type": "user_saved", "message": user_msg.model_dump(mode="json")})
 
         if record.title in ("New Simulation", "Untitled Simulation", "") and cleaned:
             record.title = cleaned[:72]
@@ -1212,82 +1214,173 @@ class SimulationRunner:
             else:
                 llm_msgs.append(LLMMessage(role=hm.role, content=hm.content))
 
+        async def _emit_step(
+            step_id: str,
+            kind: str,
+            label: str,
+            status: str = "running",
+            detail: str | None = None,
+        ) -> None:
+            if emit is None:
+                return
+            payload: dict[str, Any] = {
+                "type": "step",
+                "step_id": step_id,
+                "kind": kind,
+                "label": label,
+                "status": status,
+            }
+            if detail:
+                payload["detail"] = detail
+            await emit(payload)
+
+        async def _emit_delta(delta: str) -> None:
+            if emit is None or not delta:
+                return
+            await emit({"type": "typing_delta", "delta": delta})
+
+        async def _on_sim_retry(info: dict[str, Any]) -> None:
+            attempt_str = (
+                f"{info.get('attempt')}/{info.get('max_attempts')}"
+                if info.get("max_attempts")
+                else f"attempt {info.get('attempt')}"
+            )
+            label = (
+                f"Rate/connection recovery ({info.get('kind')}): "
+                f"retrying {info.get('model')} in {info.get('wait_s', 0)}s ({attempt_str})"
+            )
+            await _emit_step("llm_retry", "thinking", label, "running", detail=info.get("reason"))
+
+        def _make_prose_streamer() -> tuple[
+            Callable[[str], Awaitable[None]],
+            Callable[[], bool],
+        ]:
+            streamed = False
+            blocked_json = False
+            prefix_buf: list[str] = []
+
+            async def _on_token(piece: str) -> None:
+                nonlocal streamed, blocked_json
+                if emit is None or blocked_json or not piece:
+                    return
+                if streamed:
+                    await _emit_delta(piece)
+                    return
+                prefix_buf.append(piece)
+                joined = "".join(prefix_buf)
+                stripped = joined.lstrip()
+                if not stripped:
+                    return
+                if stripped.startswith(("{", "```json")):
+                    blocked_json = True
+                    prefix_buf.clear()
+                    return
+                streamed = True
+                prefix_buf.clear()
+                await _emit_step("compose", "typing", "Streaming response", "running")
+                await _emit_delta(joined)
+
+            return _on_token, lambda: streamed
+
         current_task = asyncio.current_task()
         if current_task is not None:
             self._active_tasks[sim_id] = current_task
 
         final_reply = ""
+        final_streamed = False
         try:
-            for turn in range(10):
-                if emit is not None:
-                    await emit(
-                        {
-                            "type": "step",
-                            "label": "Reasoning about simulation design..."
-                            if turn == 0
-                            else f"Running simulation pass {turn}...",
-                        }
+            with llm_retry_scope(_on_sim_retry):
+                for turn in range(10):
+                    reason_id = f"reason_{turn}"
+                    reason_label = (
+                        "Reasoning about simulation design..."
+                        if turn == 0
+                        else f"Running simulation pass {turn}..."
                     )
-                resp = await self.llm.complete(
-                    llm_msgs,
-                    tier="architect" if turn == 0 else "specialist",
-                    temperature=0.35,
-                    tools=SIM_TOOLS_SCHEMA,
-                )
-                tool_calls = resp.raw_tool_calls or []
-                if not tool_calls:
-                    final_reply = (resp.content or "").strip()
-                    break
-
-                llm_msgs.append(
-                    LLMMessage(
-                        role="assistant",
-                        content=resp.content or "",
-                        tool_calls=[
-                            {
-                                "id": str(tc.get("id") or f"call_{i}"),
-                                "type": "function",
-                                "function": {
-                                    "name": str(tc.get("name") or ""),
-                                    "arguments": json.dumps(tc.get("arguments") or {}),
-                                },
-                            }
-                            for i, tc in enumerate(tool_calls)
-                        ],
+                    await _emit_step(reason_id, "thinking", reason_label, "running")
+                    on_step_token, was_streamed = _make_prose_streamer()
+                    resp = await self.llm.complete(
+                        llm_msgs,
+                        tier="architect" if turn == 0 else "specialist",
+                        temperature=0.35,
+                        tools=SIM_TOOLS_SCHEMA,
+                        on_token=on_step_token if emit is not None else None,
                     )
-                )
+                    await _emit_step(
+                        reason_id,
+                        "thinking",
+                        "Analyzed request" if turn == 0 else f"Completed pass {turn}",
+                        "done",
+                    )
+                    tool_calls = resp.raw_tool_calls or []
+                    if not tool_calls:
+                        final_reply = (resp.content or "").strip()
+                        final_streamed = was_streamed()
+                        break
 
-                for i, tc in enumerate(tool_calls):
-                    fn_name = str(tc.get("name") or "")
-                    args = tc.get("arguments") or {}
-                    if not isinstance(args, dict):
-                        args = {}
-                    sum_txt = str(
-                        args.get("title") or args.get("path") or args.get("summary") or fn_name
-                    )[:90]
-                    step_entry = {"tool": fn_name, "summary": sum_txt}
-                    srun.steps.append(step_entry)
-                    if emit is not None:
-                        await emit({"type": "step", "label": f"{fn_name}: {step_entry['summary']}"})
-                    try:
-                        tool_out = await self._execute_sim_tool(
-                            sim_id=sim_id,
-                            fn_name=fn_name,
-                            args=args,
-                            emit=emit,
-                        )
-                    except Exception as exc:
-                        tool_out = f"Tool error ({fn_name}): {exc}"
+                    if was_streamed() and emit is not None:
+                        await emit({"type": "typing_reset"})
+
                     llm_msgs.append(
                         LLMMessage(
-                            role="tool",
-                            tool_call_id=str(tc.get("id") or f"call_{i}"),
-                            name=fn_name,
-                            content=tool_out,
+                            role="assistant",
+                            content=resp.content or "",
+                            tool_calls=[
+                                {
+                                    "id": str(tc.get("id") or f"call_{i}"),
+                                    "type": "function",
+                                    "function": {
+                                        "name": str(tc.get("name") or ""),
+                                        "arguments": json.dumps(tc.get("arguments") or {}),
+                                    },
+                                }
+                                for i, tc in enumerate(tool_calls)
+                            ],
                         )
                     )
-                    srun.active_systems = list(ctrl.active_systems)
-                    await self.db.update_sim_run(srun)
+
+                    for i, tc in enumerate(tool_calls):
+                        fn_name = str(tc.get("name") or "")
+                        args = tc.get("arguments") or {}
+                        if not isinstance(args, dict):
+                            args = {}
+                        sum_txt = str(
+                            args.get("title") or args.get("path") or args.get("summary") or fn_name
+                        )[:90]
+                        step_entry = {"tool": fn_name, "summary": sum_txt}
+                        srun.steps.append(step_entry)
+                        tool_step_id = f"tool_{turn}_{i}"
+                        await _emit_step(
+                            tool_step_id,
+                            "acting",
+                            f"{fn_name}: {step_entry['summary']}",
+                            "running",
+                        )
+                        try:
+                            tool_out = await self._execute_sim_tool(
+                                sim_id=sim_id,
+                                fn_name=fn_name,
+                                args=args,
+                                emit=emit,
+                            )
+                        except Exception as exc:
+                            tool_out = f"Tool error ({fn_name}): {exc}"
+                        await _emit_step(
+                            tool_step_id,
+                            "acting",
+                            f"{fn_name}: {step_entry['summary']}",
+                            "done",
+                        )
+                        llm_msgs.append(
+                            LLMMessage(
+                                role="tool",
+                                tool_call_id=str(tc.get("id") or f"call_{i}"),
+                                name=fn_name,
+                                content=tool_out,
+                            )
+                        )
+                        srun.active_systems = list(ctrl.active_systems)
+                        await self.db.update_sim_run(srun)
 
             if not final_reply:
                 # Only produce a sim-update summary if tools were actually called.
@@ -1298,6 +1391,17 @@ class SimulationRunner:
                     )
                 else:
                     final_reply = "(No response generated.)"
+
+            if emit is not None and final_reply and not final_streamed:
+                await _emit_step("compose", "typing", "Streaming response", "running")
+                words = final_reply.split(" ")
+                step_size = max(1, (len(words) + 9) // 10)
+                for idx in range(0, len(words), step_size):
+                    piece = " ".join(words[idx : idx + step_size])
+                    prefix = "" if idx == 0 else " "
+                    await _emit_delta(prefix + piece)
+                    await asyncio.sleep(0.008)
+            await _emit_step("compose", "typing", "Response ready", "done")
 
             srun.status = "completed"
             srun.active_systems = list(ctrl.active_systems)
