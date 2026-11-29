@@ -131,7 +131,7 @@ jobs:
           $bin = if ($IsWindows) { "dist/orriven/orriven.exe" } else { "dist/orriven/orriven" }
           & $bin --version
           & $bin status
-          & $bin --_internal-py-eval "import sqlite_vec, litellm, textual, mcp, docker, fastapi, uvicorn; print('FROZEN_IMPORTS_OK')"
+          & $bin --_internal-py-eval "import numpy, sqlite_vec, litellm, textual, mcp, docker, fastapi, uvicorn; print('FROZEN_IMPORTS_OK')"
           if ($IsLinux) {
             $deb = (Get-ChildItem dist/*.deb | Select-Object -First 1).FullName
             dpkg-deb --info $deb

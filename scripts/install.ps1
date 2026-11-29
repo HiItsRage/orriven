@@ -22,18 +22,25 @@ function Write-Step([string]$msg) {
     Write-Host "==> $msg" -ForegroundColor Cyan
 }
 
-function Add-ToUserPath([string]$dirPath) {
+function Add-ToUserPath([string]$dirPath, [switch]$Prepend) {
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
-    $parts = $userPath -split ';' | Where-Object { $_ -and $_.Trim() -ne "" }
-    if ($parts -notcontains $dirPath) {
-        $newPath = ($parts + $dirPath) -join ';'
-        [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-        Write-Step "Added $dirPath to User PATH"
+    $normTarget = $dirPath.TrimEnd('\')
+    $parts = @($userPath -split ';' | Where-Object { $_ -and $_.Trim() -ne "" })
+    $filtered = @($parts | Where-Object { $_.TrimEnd('\') -ine $normTarget })
+    if ($Prepend) {
+        $desired = @($dirPath) + $filtered
+    } elseif ($filtered.Count -lt $parts.Count) {
+        $desired = $parts
+    } else {
+        $desired = $parts + $dirPath
     }
-    if (($env:Path -split ';') -notcontains $dirPath) {
-        $env:Path = "$dirPath;$env:Path"
+    if (($desired -join ';') -ne ($parts -join ';')) {
+        [Environment]::SetEnvironmentVariable("Path", ($desired -join ';'), "User")
+        Write-Step "Updated User PATH with $dirPath"
     }
+    $sessionParts = @($env:Path -split ';' | Where-Object { $_ -and $_.Trim() -ne "" -and $_.TrimEnd('\') -ine $normTarget })
+    $env:Path = (@($dirPath) + $sessionParts) -join ';'
 }
 
 function Test-UrlOk([string]$url) {
@@ -100,7 +107,7 @@ function Install-NativeWindows {
         }
         New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
         Copy-Item -Path (Join-Path $bundleSrc "*") -Destination $installRoot -Recurse -Force
-        Add-ToUserPath $installRoot
+        Add-ToUserPath $installRoot -Prepend
         Write-Step "Installed standalone Orriven executable to $installRoot\orriven.exe"
         return $true
     } finally {
