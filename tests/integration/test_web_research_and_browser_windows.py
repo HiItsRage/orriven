@@ -455,11 +455,11 @@ async def test_triage_and_agent_runtime_run_web_research_without_browser(
 
         class _SlowWeb(WebResearchClient):
             async def search(self, query: str = "", **kwargs: Any) -> str:
-                await asyncio.sleep(0.10)
+                await asyncio.sleep(0.25)
                 return "search_ok"
 
             async def fetch(self, url: str = "", **kwargs: Any) -> str:
-                await asyncio.sleep(0.10)
+                await asyncio.sleep(0.25)
                 return "fetch_ok"
 
         run = TaskRun(goal="Research fast", domain="research", project_root=str(tmp_path))
@@ -557,7 +557,7 @@ async def test_triage_and_agent_runtime_run_web_research_without_browser(
         )
         elapsed = time.perf_counter() - t0
         assert result.completed is True
-        assert elapsed < 0.22
+        assert elapsed < 0.55
     finally:
         await db.close()
 

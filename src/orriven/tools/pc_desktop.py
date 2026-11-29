@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import ctypes
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -220,8 +221,13 @@ def _bgra_to_png(width: int, height: int, bgra_bytes: bytes) -> bytes:
 _WIN_CONFIGURED = False
 
 
+def _is_windows() -> bool:
+    """Return True when running on Windows."""
+    return os.name == "nt"
+
+
 def _ensure_win_dpi_aware() -> None:
-    if os.name != "nt":
+    if not _is_windows():
         return
     windll = getattr(ctypes, "windll", None)
     if windll is None:
@@ -503,7 +509,7 @@ class DesktopTools:
     def list_windows(self, query: str = "") -> list[DesktopWindow]:
         """Return currently open visible desktop windows."""
         q = query.strip().lower()
-        items = self._enum_windows_win() if os.name == "nt" else self._enum_windows_posix()
+        items = self._enum_windows_win() if _is_windows() else self._enum_windows_posix()
         if q:
             items = [
                 w
@@ -514,6 +520,8 @@ class DesktopTools:
 
     def _enum_windows_posix(self) -> list[DesktopWindow]:
         if sys.platform == "darwin":
+            if not shutil.which("osascript"):
+                return []
             script = (
                 'tell application "System Events" to get {name, title of every window} '
                 "of (every process whose background only is false)"
@@ -537,6 +545,8 @@ class DesktopTools:
                 for idx, line in enumerate(res.stdout.splitlines())
                 if line.strip()
             ]
+        if not shutil.which("wmctrl"):
+            return []
         res = subprocess.run(["wmctrl", "-lpG"], capture_output=True, text=True)
         if res.returncode != 0:
             return []
@@ -614,14 +624,18 @@ class DesktopTools:
         target = self._resolve_window(window, hwnd)
         if target is None:
             return f"Tool error (pc_desktop): No open window matched '{hwnd or window}'."
-        if os.name == "nt":
+        if _is_windows():
             self._focus_win_handle(target.hwnd)
         elif sys.platform == "darwin" and target.process:
+            if not shutil.which("osascript"):
+                return "Tool error (pc_desktop): 'osascript' is unavailable to focus windows."
             subprocess.run(
                 ["osascript", "-e", f'tell application "{target.process}" to activate'],
                 check=False,
             )
-        elif os.name != "nt":
+        elif not _is_windows():
+            if not shutil.which("wmctrl"):
+                return "Tool error (pc_desktop): 'wmctrl' is not installed on Linux."
             subprocess.run(["wmctrl", "-ia", hex(target.hwnd)], check=False)
         return f"Focused window hwnd={target.hwnd} ({target.title})"
 
@@ -629,7 +643,7 @@ class DesktopTools:
         target = self._resolve_window(window, hwnd)
         if target is None:
             return f"Tool error (pc_desktop): No open window matched '{hwnd or window}'."
-        if os.name != "nt":
+        if not _is_windows():
             return f"Window state '{act}' is currently implemented natively for Windows."
         user32, _, _ = _win_apis()
         if act == "close":
@@ -643,7 +657,7 @@ class DesktopTools:
         target = self._resolve_window(window, hwnd)
         if target is None:
             return f"Tool error (pc_desktop): No open window matched '{hwnd or window}'."
-        if os.name != "nt":
+        if sys.platform != "win32" or not _is_windows():
             return "Child control inspection requires Windows user32."
         user32, _, _ = _win_apis()
         q = query.strip().lower()
@@ -727,11 +741,7 @@ class DesktopTools:
         out_dir.mkdir(parents=True, exist_ok=True)
         out_path = out_dir / f"desktop_{int(time.time() * 1000)}.png"
 
-        if os.name == "nt":
-            try:
-                user32, _, _ = _win_apis()
-            except Exception as exc:
-                return f"Tool error (pc_desktop): {exc}"
+        if _is_windows():
             if region and len(region) == 4:
                 x, y, width, height = (int(v) for v in region)
             elif window or hwnd is not None:
@@ -740,6 +750,10 @@ class DesktopTools:
                     return f"Tool error (pc_desktop): No open window matched '{hwnd or window}'."
                 x, y, width, height = win.x, win.y, win.width, win.height
             else:
+                try:
+                    user32, _, _ = _win_apis()
+                except Exception as exc:
+                    return f"Tool error (pc_desktop): {exc}"
                 x = int(user32.GetSystemMetrics(76))
                 y = int(user32.GetSystemMetrics(77))
                 width = int(user32.GetSystemMetrics(78)) or int(user32.GetSystemMetrics(0))
@@ -755,12 +769,16 @@ class DesktopTools:
             )
 
         if sys.platform == "darwin":
+            if not shutil.which("screencapture"):
+                return "Tool error (pc_desktop): 'screencapture' is unavailable on macOS."
             cmd = ["screencapture", "-x"]
             if region and len(region) == 4:
                 cmd.extend(["-R", ",".join(str(v) for v in region)])
             cmd.append(str(out_path))
             subprocess.run(cmd, check=True)
         else:
+            if not shutil.which("scrot"):
+                return "Tool error (pc_desktop): 'scrot' is not installed on Linux."
             subprocess.run(["scrot", str(out_path)], check=True)
         size = out_path.stat().st_size if out_path.is_file() else 0
         return f"Captured desktop screenshot ({size} bytes) -> {out_path}"
@@ -770,7 +788,7 @@ class DesktopTools:
             win = self._resolve_window(window, hwnd)
             if win is None:
                 raise RuntimeError(f"No open window matched '{hwnd or window}'.")
-            if os.name == "nt":
+            if _is_windows():
                 self._focus_win_handle(win.hwnd)
             return (win.x + x, win.y + y)
         return (x, y)
@@ -807,8 +825,10 @@ class DesktopTools:
     ) -> str:
         _ensure_win_dpi_aware()
         abs_x, abs_y = self._resolve_xy(window, hwnd, x, y)
-        if os.name != "nt":
+        if not _is_windows():
             if sys.platform != "darwin":
+                if not shutil.which("xdotool"):
+                    return "Tool error (pc_desktop): 'xdotool' is not installed on Linux."
                 subprocess.run(["xdotool", "mousemove", str(abs_x), str(abs_y)], check=False)
                 if act in ("click", "double_click", "right_click"):
                     btn = "3" if act == "right_click" else "1"
@@ -845,7 +865,7 @@ class DesktopTools:
         _ensure_win_dpi_aware()
         ax, ay = self._resolve_xy(window, hwnd, x, y)
         bx, by = self._resolve_xy(window, hwnd, to_x, to_y)
-        if os.name != "nt":
+        if not _is_windows():
             return f"Dragged ({ax}, {ay}) -> ({bx}, {by})"
         nx1, ny1 = self._win_mouse_abs(ax, ay)
         nx2, ny2 = self._win_mouse_abs(bx, by)
@@ -867,7 +887,7 @@ class DesktopTools:
         seq: list[_INPUT] = []
         if x is not None and y is not None:
             ax, ay = self._resolve_xy(window, hwnd, x, y)
-            if os.name == "nt":
+            if _is_windows():
                 nx, ny = self._win_mouse_abs(ax, ay)
                 seq.append(
                     self._mouse_event(
@@ -879,7 +899,7 @@ class DesktopTools:
         elif window or hwnd is not None:
             self._focus_window_text(window, hwnd)
 
-        if os.name == "nt":
+        if _is_windows():
             wheel_delta = int(delta_y * 120) & 0xFFFFFFFF
             seq.append(self._mouse_event(_MOUSEEVENTF_WHEEL, data=wheel_delta))
             self._win_send_inputs(seq)
@@ -909,8 +929,10 @@ class DesktopTools:
     def _type_text_sync(self, window: str, hwnd: int | None, text: str) -> str:
         if window or hwnd is not None:
             self._focus_window_text(window, hwnd)
-        if os.name != "nt":
+        if not _is_windows():
             if sys.platform != "darwin":
+                if not shutil.which("xdotool"):
+                    return "Tool error (pc_desktop): 'xdotool' is not installed on Linux."
                 subprocess.run(["xdotool", "type", "--clearmodifiers", text], check=False)
             return f"Typed {len(text)} character(s) on desktop."
         events: list[_INPUT] = []
@@ -935,8 +957,10 @@ class DesktopTools:
         if window or hwnd is not None:
             self._focus_window_text(window, hwnd)
         parts = [p.strip() for p in combo.split("+") if p.strip()]
-        if os.name != "nt":
+        if not _is_windows():
             if sys.platform != "darwin":
+                if not shutil.which("xdotool"):
+                    return "Tool error (pc_desktop): 'xdotool' is not installed on Linux."
                 subprocess.run(["xdotool", "key", combo], check=False)
             return f"Sent key '{combo}' on desktop."
         vks = [_parse_vk(p) for p in parts]
@@ -948,12 +972,14 @@ class DesktopTools:
         return f"Sent key '{combo}' on desktop."
 
     async def _clipboard_get(self) -> str:
-        if os.name != "nt":
+        if not _is_windows():
             cmd = (
                 ["pbpaste"]
                 if sys.platform == "darwin"
                 else ["xclip", "-o", "-selection", "clipboard"]
             )
+            if not shutil.which(cmd[0]):
+                return f"Tool error (pc_desktop): '{cmd[0]}' is not installed."
             res = await run_subprocess(cmd, timeout=3.0)
             return res.stdout.decode("utf-8", errors="replace")
 
@@ -978,12 +1004,14 @@ class DesktopTools:
         return await asyncio.to_thread(_read_win)
 
     async def _clipboard_set(self, text: str) -> str:
-        if os.name != "nt":
+        if not _is_windows():
             cmd = (
                 ["pbcopy"]
                 if sys.platform == "darwin"
                 else ["xclip", "-i", "-selection", "clipboard"]
             )
+            if not shutil.which(cmd[0]):
+                return f"Tool error (pc_desktop): '{cmd[0]}' is not installed."
             await asyncio.to_thread(
                 subprocess.run, cmd, input=text.encode("utf-8"), check=False
             )

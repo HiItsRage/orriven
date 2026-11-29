@@ -2089,7 +2089,7 @@ class BrowserHub:
                     return res if isinstance(res, dict) else {}
 
     def _resolve_win_hwnd(self, win: _BrowserWindowState) -> int | None:
-        if os.name != "nt" or not win.owned_by_orriven:
+        if not win.owned_by_orriven:
             return None
         if win.hwnd:
             return win.hwnd

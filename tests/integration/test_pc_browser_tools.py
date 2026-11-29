@@ -26,6 +26,7 @@ from orriven.core.models import NeuroControlSignal, TaskNode, TaskRun
 from orriven.db.database import Database
 from orriven.llm.router import LLMResponse, LLMRouter, TokenUsage
 from orriven.tools import pc_browser
+from orriven.tools import pc_desktop as pc_desktop_mod
 from orriven.tools.pc_browser import (
     BrowserHub,
     BrowserInstall,
@@ -782,7 +783,9 @@ async def test_pc_desktop_windows_png_input_clipboard_and_wave_barriers(
     )
     focused: list[int] = []
     sent_batches: list[int] = []
+    monkeypatch.setattr(pc_desktop_mod, "_is_windows", lambda: True)
     monkeypatch.setattr(dt, "_focus_win_handle", lambda hwnd: focused.append(hwnd))
+    monkeypatch.setattr(dt, "_win_mouse_abs", lambda ax, ay: (ax, ay))
     monkeypatch.setattr(dt, "_win_send_inputs", lambda items: sent_batches.append(len(items)))
     monkeypatch.setattr(dt, "_capture_win_png", lambda x, y, w, h: png)
 
@@ -805,6 +808,13 @@ async def test_pc_desktop_windows_png_input_clipboard_and_wave_barriers(
     assert "ctrl+l" in hk_out
     assert focused == [101, 101, 101, 101]
     assert len(sent_batches) == 3
+
+    # Missing POSIX GUI binaries degrade gracefully instead of raising FileNotFoundError
+    monkeypatch.setattr(pc_desktop_mod, "_is_windows", lambda: False)
+    monkeypatch.setattr(pc_desktop_mod.shutil, "which", lambda _name: None)
+    if dt._enum_windows_posix() != []:
+        pytest.fail("Expected empty list when POSIX desktop tools are unavailable")
+    assert "Tool error (pc_desktop):" in await dt.execute("focus_window", window="edge")
 
     # 3. Verify Docker/config disable enforcement
     docker_dt = DesktopTools(sandbox=SandboxSettings(mode="docker"))

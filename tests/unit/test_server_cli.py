@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -13,6 +14,13 @@ from orriven.cli.main import app as cli_app
 from orriven.core.config import OrrivenSettings, load_settings
 from orriven.core.events import OrrivenEvent
 from orriven.server.app import create_app
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _plain(text: str) -> str:
+    """Strip ANSI escape sequences so Rich/Typer assertions stay stable on CI."""
+    return _ANSI_ESCAPE_RE.sub("", text)
 
 
 def _reset_env(monkeypatch, *keys: str) -> None:
@@ -67,7 +75,7 @@ def test_server_health_and_websocket_stream(tmp_path: Path, monkeypatch) -> None
 
 
 def test_cli_version_init_setup_and_status(tmp_path: Path, monkeypatch) -> None:
-    runner = CliRunner()
+    runner = CliRunner(env={"NO_COLOR": "1", "FORCE_COLOR": "", "TERM": "dumb"})
     fake_home = tmp_path / ".orriven_home"
     _reset_env(monkeypatch, "NVIDIA_NIM_API_KEY", "NVIDIA_NIM_API_BASE", "OLLAMA_API_BASE")
     monkeypatch.setenv("ORRIVEN_HOME_DIR", str(fake_home))
@@ -76,15 +84,15 @@ def test_cli_version_init_setup_and_status(tmp_path: Path, monkeypatch) -> None:
 
     ver = runner.invoke(cli_app, ["--version"])
     assert ver.exit_code == 0
-    assert "orriven" in ver.stdout
+    assert "orriven" in _plain(ver.stdout)
 
     help_root = runner.invoke(cli_app, ["help"])
     assert help_root.exit_code == 0
-    assert "orriven" in help_root.stdout
+    assert "orriven" in _plain(help_root.stdout)
 
     help_run = runner.invoke(cli_app, ["help", "run"])
     assert help_run.exit_code == 0
-    assert "--sandbox" in help_run.stdout
+    assert "--sandbox" in _plain(help_run.stdout)
 
     setup_res = runner.invoke(cli_app, ["setup", "--provider", "ollama"])
     assert setup_res.exit_code == 0
@@ -97,24 +105,25 @@ def test_cli_version_init_setup_and_status(tmp_path: Path, monkeypatch) -> None:
         ["setup", "--provider", "nvidia_nim", "--api-key", "nvapi-cli-test"],
     )
     assert nim_setup.exit_code == 0
-    assert "NVIDIA NIM" in nim_setup.stdout
+    assert "NVIDIA NIM" in _plain(nim_setup.stdout)
     loaded_nim = load_settings()
     assert loaded_nim.llm.architect.model.startswith("nvidia_nim/")
 
     prov_cmd = runner.invoke(cli_app, ["providers"])
     assert prov_cmd.exit_code == 0
-    assert "nvidia_nim" in prov_cmd.stdout
-    assert "groq" in prov_cmd.stdout
+    prov_out = _plain(prov_cmd.stdout)
+    assert "nvidia_nim" in prov_out
+    assert "groq" in prov_out
 
     status_res = runner.invoke(cli_app, ["status"])
     assert status_res.exit_code == 0
-    assert "Orriven Status" in status_res.stdout
+    assert "Orriven Status" in _plain(status_res.stdout)
 
     proj = tmp_path / "demo"
     proj.mkdir()
     init_res = runner.invoke(cli_app, ["init", str(proj), "--domain", "coding"])
     assert init_res.exit_code == 0
-    assert "snapshot" in init_res.stdout
+    assert "snapshot" in _plain(init_res.stdout)
 
     changes_res = runner.invoke(cli_app, ["changes", "list"])
     assert changes_res.exit_code == 0
@@ -424,7 +433,7 @@ def test_settings_defaults_mcp_toggle_and_memory_embedding_wiring(
 
 def test_unified_cli_and_web_onboarding_sync(tmp_path: Path, monkeypatch) -> None:
     """Completing onboarding on either CLI or Web syncs single config so setup never repeats."""
-    runner = CliRunner()
+    runner = CliRunner(env={"NO_COLOR": "1", "FORCE_COLOR": "", "TERM": "dumb"})
 
     # Flow 1: Already-running Web server sees CLI onboarding immediately without restart.
     cli_home = tmp_path / "cli_first_home"
