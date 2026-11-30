@@ -63,6 +63,7 @@ export function SimulationStudio({
   const [bottomOpen, setBottomOpen] = useState(false);
   const [runBusy, setRunBusy] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
+  const [viewMode, setViewMode] = useState<SimulationViewMode>("3d");
   const [liveTurn, setLiveTurn] = useState<SimulationLiveTurnState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
@@ -73,6 +74,15 @@ export function SimulationStudio({
   useEffect(() => {
     activeSimIdRef.current = activeSim?.sim_id ?? null;
   }, [activeSim?.sim_id]);
+
+  // Sync view mode from server record when switching simulations, but keep
+  // it as local-only state so the toggle never triggers an API call.
+  useEffect(() => {
+    const sv = activeSim?.environment?.view_mode;
+    if (sv === "2d" || sv === "3d" || sv === "hybrid") {
+      setViewMode(sv);
+    }
+  }, [activeSim?.environment?.view_mode]);
 
   const applyDetail = useCallback(
     (detail: {
@@ -468,12 +478,9 @@ export function SimulationStudio({
   const activeLaws = activeSim?.environment?.laws ?? [];
   const activeParams = activeSim?.environment?.parameters ?? {};
   const customRules = activeSim?.environment?.custom_rules ?? [];
-  const viewMode: SimulationViewMode =
-    activeSim?.environment?.view_mode === "2d" ||
-    activeSim?.environment?.view_mode === "3d" ||
-    activeSim?.environment?.view_mode === "hybrid"
-      ? activeSim.environment.view_mode
-      : "3d";
+  // True only when the LLM has actually run at least one tick — prevents the
+  // ghost canvas that appears when a blank sim pre-seeds an environment event.
+  const hasSimSteps = events.some((e) => e.event_type === "simulation_step");
 
   return (
     <div
@@ -553,9 +560,7 @@ export function SimulationStudio({
                   key={modeOpt.id}
                   type="button"
                   disabled={controlBusy}
-                  onClick={() =>
-                    void handleControl({ action: "set_view_mode", view_mode: modeOpt.id })
-                  }
+                  onClick={() => setViewMode(modeOpt.id)}
                   className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
                     viewMode === modeOpt.id
                       ? "bg-[var(--bg-panel)] text-[var(--signal-teal)] shadow-2xs"
@@ -630,7 +635,7 @@ export function SimulationStudio({
             <span>{showLabels ? "Hide labels" : "Show labels"}</span>
           </button>
 
-          {activeSim && events.length > 0 && (
+          {activeSim && hasSimSteps && (
             <button
               type="button"
               disabled={controlBusy || runBusy}
@@ -691,7 +696,7 @@ export function SimulationStudio({
               <div className="flex h-full items-center justify-center text-[12.5px] text-[var(--text-muted)]">
                 Loading Simulation Lab...
               </div>
-            ) : events.length > 0 ? (
+            ) : hasSimSteps ? (
               <SimulationViewport
                 events={events}
                 themeMode={themeMode}
@@ -715,7 +720,7 @@ export function SimulationStudio({
             )}
           </div>
 
-          {activeSim && events.length > 0 && (
+          {activeSim && hasSimSteps && (
             <section
               className={`flex shrink-0 flex-col border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] transition-[height] duration-150 ${
                 bottomOpen ? "h-[200px]" : "h-9"

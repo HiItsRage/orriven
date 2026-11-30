@@ -885,7 +885,7 @@ export function SettingsView({
       </aside>
 
       {/* Main Full-Bleed Workspace */}
-      <div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto @3xl:overflow-hidden">
+      <div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto @2xl:overflow-hidden">
         {banner && (
           <div
             className={`flex shrink-0 items-center justify-between gap-3 border-b px-6 py-2.5 text-[12px] ${
@@ -908,7 +908,7 @@ export function SettingsView({
 
         {/* TAB 1: PROVIDERS & MODELS */}
         {tab === "providers" && settings && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @3xl:min-h-0 @3xl:flex-1 @3xl:grid-cols-[minmax(0,1fr)_320px] @3xl:divide-x @3xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_320px] @2xl:divide-x @2xl:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Provider & Tier Routing"
@@ -1499,7 +1499,7 @@ export function SettingsView({
 
         {/* TAB 3: PERMISSIONS & SANDBOX */}
         {tab === "permissions" && sandboxDraft && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @3xl:min-h-0 @3xl:flex-1 @3xl:grid-cols-[minmax(0,1fr)_380px] @3xl:divide-x @3xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_380px] @2xl:divide-x @2xl:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Permissions & Host Access"
@@ -1894,7 +1894,7 @@ export function SettingsView({
 
         {/* TAB 4: COORDINATOR & BUDGETS */}
         {tab === "coordinator" && coordDraft && settings && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @3xl:min-h-0 @3xl:flex-1 @3xl:grid-cols-[minmax(0,1fr)_340px] @3xl:divide-x @3xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_340px] @2xl:divide-x @2xl:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Coordinator Defaults & Run Budgets"
@@ -2062,7 +2062,7 @@ export function SettingsView({
 
         {/* TAB 5: MCP INTEGRATIONS */}
         {tab === "mcp" && mcpData && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @3xl:min-h-0 @3xl:flex-1 @3xl:grid-cols-2 @3xl:divide-x @3xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Configured MCP Servers"
@@ -2408,3 +2408,4 @@ export function SettingsView({
     </div>
   );
 }
+
