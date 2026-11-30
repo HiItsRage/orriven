@@ -764,9 +764,9 @@ export function SettingsView({
   }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] @2xl:flex-row">
+    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] lg:flex-row">
       {/* Left Studio Settings Navigation Rail */}
-      <aside className="flex shrink-0 flex-col border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] @2xl:w-[220px] @2xl:border-b-0 @2xl:border-r">
+      <aside className="flex shrink-0 flex-col border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:w-[220px] lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3.5">
           <div>
             <h2 className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
@@ -792,11 +792,11 @@ export function SettingsView({
           role="tablist"
           aria-label="Settings sections"
           aria-orientation="vertical"
-          className="flex flex-1 gap-1 overflow-x-auto p-2.5 @2xl:flex-col @2xl:gap-4 @2xl:overflow-y-auto @2xl:px-3 @2xl:py-4"
+          className="flex flex-1 gap-1 overflow-x-auto p-2.5 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:px-3 lg:py-4"
         >
           {NAV_GROUPS.map((group) => (
-            <div key={group.heading} className="flex shrink-0 gap-1 @2xl:flex-col">
-              <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)] @2xl:block">
+            <div key={group.heading} className="flex shrink-0 gap-1 lg:flex-col">
+              <div className="hidden px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)] lg:block">
                 {group.heading}
               </div>
               {group.items.map((item) => {
@@ -826,7 +826,7 @@ export function SettingsView({
                     </span>
                     {badge && (
                       <span
-                        className={`mono tabular hidden rounded px-1.5 py-0.5 text-[10px] @2xl:inline-block ${
+                        className={`mono tabular hidden rounded px-1.5 py-0.5 text-[10px] lg:inline-block ${
                           active
                             ? "text-[var(--accent)]"
                             : "text-[var(--text-muted)]"
@@ -843,7 +843,7 @@ export function SettingsView({
         </nav>
 
         {settings && (
-          <div className="hidden space-y-2.5 border-t border-[var(--border-hairline)] px-4 py-3 @2xl:block">
+          <div className="hidden space-y-2.5 border-t border-[var(--border-hairline)] px-4 py-3 lg:block">
             <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
               <span>Active Architect</span>
               <span className="flex items-center gap-1.5">
@@ -885,7 +885,7 @@ export function SettingsView({
       </aside>
 
       {/* Main Full-Bleed Workspace */}
-      <div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto @2xl:overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
         {banner && (
           <div
             className={`flex shrink-0 items-center justify-between gap-3 border-b px-6 py-2.5 text-[12px] ${
@@ -908,7 +908,7 @@ export function SettingsView({
 
         {/* TAB 1: PROVIDERS & MODELS */}
         {tab === "providers" && settings && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_320px] @2xl:divide-x @2xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_320px] lg:divide-x lg:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Provider & Tier Routing"
@@ -1499,7 +1499,7 @@ export function SettingsView({
 
         {/* TAB 3: PERMISSIONS & SANDBOX */}
         {tab === "permissions" && sandboxDraft && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_380px] @2xl:divide-x @2xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_380px] lg:divide-x lg:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Permissions & Host Access"
@@ -1894,7 +1894,7 @@ export function SettingsView({
 
         {/* TAB 4: COORDINATOR & BUDGETS */}
         {tab === "coordinator" && coordDraft && settings && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_340px] @2xl:divide-x @2xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:divide-x lg:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Coordinator Defaults & Run Budgets"
@@ -2062,7 +2062,7 @@ export function SettingsView({
 
         {/* TAB 5: MCP INTEGRATIONS */}
         {tab === "mcp" && mcpData && (
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] @2xl:min-h-0 @2xl:flex-1 @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
             <div className="flex min-h-0 flex-col">
               <PaneHeader
                 title="Configured MCP Servers"
@@ -2408,4 +2408,5 @@ export function SettingsView({
     </div>
   );
 }
+
 
