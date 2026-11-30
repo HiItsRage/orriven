@@ -429,7 +429,7 @@ export function SimulationViewport({
       data-testid="simulation-viewport"
       className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--bg-canvas)] md:flex-row"
     >
-      {show3D && (
+      {show3D && displayEnv && (
         <div className={`relative min-h-0 min-w-0 ${show2D ? "h-1/2 flex-1 border-b border-[var(--border-hairline)] md:h-full md:border-r md:border-b-0" : "h-full w-full"}`}>
           <Canvas
             dpr={[1, 1.5]}
@@ -625,7 +625,7 @@ export function SimulationViewport({
         </div>
       )}
 
-      {show2D && (
+      {show2D && displayEnv && (
         <div className={`relative min-h-0 min-w-0 ${show3D ? "h-1/2 flex-1 md:h-full" : "h-full w-full"}`}>
           <Simulation2DCanvas
             themeMode={themeMode}

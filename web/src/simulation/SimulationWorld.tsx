@@ -2303,22 +2303,25 @@ export function SimulationEnvironmentLayer({
         </mesh>
       )}
 
-      {!isVolumetric && (
-        <lineSegments geometry={gridGeo}>
-          <lineBasicMaterial
-            color={gridColor}
-            transparent
-            opacity={
-              env.biome === "cyber_network" || groundStyle === "grid_floor"
-                ? 0.52
-                : isIsland
-                  ? 0.2
-                  : 0.35
-            }
-            depthWrite={false}
-          />
-        </lineSegments>
-      )}
+      {!isVolumetric &&
+        (groundStyle === "grid_floor" ||
+          groundStyle === "urban_pavement" ||
+          env.biome === "cyber_network" ||
+          env.biome === "urban_grid" ||
+          env.biome === "orbital_space") && (
+          <lineSegments geometry={gridGeo}>
+            <lineBasicMaterial
+              color={gridColor}
+              transparent
+              opacity={
+                env.biome === "cyber_network" || groundStyle === "grid_floor"
+                  ? 0.52
+                  : 0.28
+              }
+              depthWrite={false}
+            />
+          </lineSegments>
+        )}
 
       {/* Named Simulation Zones (circular or custom polygon borders) */}
       {env.zones.map((z) => (
@@ -2437,14 +2440,33 @@ function SimulationEntityActor({
       }
     }
     groupRef.current.position.copy(posRef.current);
+
+    // Rotation: explicit rotation_y wins; otherwise derive from velocity or
+    // direction-of-travel so actors face the way they move.
     if (typeof entity.rotation_y === "number" && Number.isFinite(entity.rotation_y)) {
       groupRef.current.rotation.y = entity.rotation_y;
+    } else if (hasVel) {
+      const speed2D = Math.hypot(velRef.current.x, velRef.current.z);
+      if (speed2D > 0.001) {
+        groupRef.current.rotation.y = Math.atan2(velRef.current.x, velRef.current.z);
+      }
+    } else {
+      // Face the waypoint/target when lerping toward it
+      const dx = (entity.target_x ?? entity.x) - posRef.current.x;
+      const dz = (entity.target_z ?? entity.z) - posRef.current.z;
+      if (Math.hypot(dx, dz) > 0.1) {
+        groupRef.current.rotation.y = Math.atan2(dx, dz);
+      }
     }
     actorLivePosRef?.current.set(entity.id, posRef.current.clone());
   });
 
   const visual = resolveVisualSpec(entity, env?.asset_catalog);
-  const meshScale = 0.68 * (visual.scale || 1);
+  // Normalise entity size relative to world radius so actors are
+  // visually proportional regardless of how large the arena is.
+  // Reference: at floor_radius=6.5 the base scale of 0.68 looks right.
+  const worldNorm = Math.min(1.0, Math.max(0.1, 6.5 / Math.max(1.5, arenaRx)));
+  const meshScale = worldNorm * 0.68 * (visual.scale || 1);
 
   return (
     <group
