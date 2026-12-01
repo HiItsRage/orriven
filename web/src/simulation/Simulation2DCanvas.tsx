@@ -1,4 +1,3 @@
-import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ThemeMode } from "../types/orriven";
 import { resolveVisualSpec } from "./SimulationAssetMeshes";
@@ -807,37 +806,12 @@ export function Simulation2DCanvas({
           const factor = e.deltaY < 0 ? 1.12 : 0.89;
           setZoom((z) => Math.max(0.35, Math.min(4.5, Number((z * factor).toFixed(2)))));
         }}
+        onDoubleClick={() => {
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+        }}
         className="h-full w-full cursor-crosshair"
       />
-      <div className="absolute right-3 bottom-3 z-10 flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)]/85 p-1 backdrop-blur-sm">
-        <button
-          type="button"
-          aria-label="Zoom in 2D canvas"
-          onClick={() => setZoom((z) => Math.min(4.5, Number((z * 1.2).toFixed(2))))}
-          className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        >
-          <ZoomIn className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label="Zoom out 2D canvas"
-          onClick={() => setZoom((z) => Math.max(0.35, Number((z * 0.83).toFixed(2))))}
-          className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        >
-          <ZoomOut className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label="Reset 2D pan and zoom"
-          onClick={() => {
-            setZoom(1);
-            setPan({ x: 0, y: 0 });
-          }}
-          className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
     </div>
   );
 }

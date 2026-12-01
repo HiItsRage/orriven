@@ -29,7 +29,6 @@ import type {
   SimAssetRecord,
   SimAssetUploadInput,
   SimControlPayload,
-  SimPerturbPayload,
   SimWorkspaceFile,
   SimulationEventRecord,
   SimulationLiveStep,
@@ -366,21 +365,6 @@ export function SimulationStudio({
     }
   };
 
-  const handlePerturb = async (payload: SimPerturbPayload) => {
-    if (!activeSim) return;
-    setControlBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await simApi.perturbSimulation(activeSim.sim_id, payload);
-      setActiveSim(res.simulation);
-      setEvents((prev) => [...prev, ...res.events]);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Simulation perturbation failed");
-    } finally {
-      setControlBusy(false);
-    }
-  };
-
   const handleDeleteCurrent = async () => {
     if (!activeSim) return;
     setErrorMsg(null);
@@ -705,7 +689,6 @@ export function SimulationStudio({
                 controlBusy={controlBusy}
                 runBusy={runBusy}
                 onControlSimulation={handleControl}
-                onPerturbSimulation={handlePerturb}
               />
             ) : (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">

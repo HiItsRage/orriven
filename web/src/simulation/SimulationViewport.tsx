@@ -5,14 +5,12 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentRef,
   type MutableRefObject,
 } from "react";
 import * as THREE from "three";
 import type { ThemeMode } from "../types/orriven";
 import { Simulation2DCanvas } from "./Simulation2DCanvas";
 import { SimulationCustomHud } from "./SimulationCustomHud";
-import { SimulationHud } from "./SimulationHud";
 import {
   SimulationEntitiesLayer,
   SimulationEnvironmentLayer,
@@ -23,7 +21,6 @@ import {
 } from "./SimulationWorld";
 import type {
   SimControlPayload,
-  SimPerturbPayload,
   SimulationEventLike,
 } from "./types";
 
@@ -66,26 +63,14 @@ function SimLabelProjector({
   targets,
   labelRefs,
   actorLivePosRef,
-  controlsRef,
-  followOrriven,
 }: {
   targets: SimLabelTarget[];
   labelRefs: MutableRefObject<Record<string, HTMLDivElement | null>>;
   actorLivePosRef: MutableRefObject<Map<string, THREE.Vector3>>;
-  controlsRef: MutableRefObject<ComponentRef<typeof OrbitControls> | null>;
-  followOrriven: boolean;
 }) {
   const vec = useMemo(() => new THREE.Vector3(), []);
 
-  useFrame(({ camera, size }, delta) => {
-    if (followOrriven && controlsRef.current) {
-      const ovPos = actorLivePosRef.current.get("orriven");
-      if (ovPos) {
-        controlsRef.current.target.lerp(ovPos, Math.min(1, delta * 4.5));
-        controlsRef.current.update();
-      }
-    }
-
+  useFrame(({ camera, size }) => {
     for (const target of targets) {
       const el = labelRefs.current[target.id];
       if (!el) continue;
@@ -207,7 +192,6 @@ export interface SimulationViewportProps {
   controlBusy: boolean;
   runBusy?: boolean;
   onControlSimulation: (payload: SimControlPayload) => Promise<void> | void;
-  onPerturbSimulation?: (payload: SimPerturbPayload) => Promise<void> | void;
 }
 
 export function SimulationViewport({
@@ -218,22 +202,11 @@ export function SimulationViewport({
   controlBusy,
   runBusy = false,
   onControlSimulation,
-  onPerturbSimulation,
 }: SimulationViewportProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [playing, setPlaying] = useState(true);
-  const [manualAutoStep, setManualAutoStep] = useState<boolean | null>(null);
-  const [simSpeed, setSimSpeed] = useState(1);
-  const [manualFrameIdx, setManualFrameIdx] = useState<number | null>(null);
-  const [followOrriven, setFollowOrriven] = useState(false);
-  const [showHeatmap, setShowHeatmap] = useState(true);
-  const [sandboxTool, setSandboxTool] = useState<"inspect" | "spawn" | "pulse">(
-    "inspect"
-  );
 
   const labelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const actorLivePosRef = useRef<Map<string, THREE.Vector3>>(new Map());
-  const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
 
   const glowTexture = useMemo(() => createSimGlowTexture(), []);
   useEffect(() => {
@@ -243,17 +216,7 @@ export function SimulationViewport({
   }, [glowTexture]);
 
   const simState = useMemo(() => deriveSimulationState(events), [events]);
-
-  useEffect(() => {
-    if (playing && simState.frames.length > 0) {
-      setManualFrameIdx(null);
-    }
-  }, [playing, simState.frames.length]);
-
-  const activeFrameIdx =
-    manualFrameIdx !== null && simState.frames.length > 0
-      ? Math.max(0, Math.min(manualFrameIdx, simState.frames.length - 1))
-      : Math.max(0, simState.frames.length - 1);
+  const activeFrameIdx = Math.max(0, simState.frames.length - 1);
 
   const frameSnapshot = useMemo(
     () => resolveFrameSnapshot(simState, activeFrameIdx),
@@ -262,22 +225,19 @@ export function SimulationViewport({
 
   const displayEnv = frameSnapshot.environment ?? simState.environment;
   const chromeCfg = displayEnv?.custom_hud?.chrome;
-  const autoStep = manualAutoStep ?? (chromeCfg?.auto_step ?? true);
+  const autoStep = chromeCfg?.auto_step ?? true;
 
   useEffect(() => {
     if (
       !displayEnv ||
-      !playing ||
       !autoStep ||
       controlBusy ||
       runBusy ||
-      manualFrameIdx !== null ||
       simState.frames.length === 0
     ) {
       return;
     }
-    const baseMs = chromeCfg?.step_interval_ms ?? 1100;
-    const delayMs = Math.max(250, Math.round(baseMs / Math.max(0.25, simSpeed)));
+    const delayMs = Math.max(250, Math.round(chromeCfg?.step_interval_ms ?? 1100));
     const timer = window.setTimeout(() => {
       void onControlSimulation({
         action: "step",
@@ -289,31 +249,14 @@ export function SimulationViewport({
     };
   }, [
     displayEnv,
-    playing,
     autoStep,
     controlBusy,
     runBusy,
-    manualFrameIdx,
     simState.frames.length,
     chromeCfg?.step_interval_ms,
     chromeCfg?.step_ticks,
-    simSpeed,
     onControlSimulation,
   ]);
-
-  const simFeedItems = useMemo(
-    () =>
-      [...events]
-        .filter(
-          (e) =>
-            e.event_type === "simulation_environment" ||
-            e.event_type === "simulation_step" ||
-            e.event_type === "simulation_finding"
-        )
-        .reverse()
-        .slice(0, 48),
-    [events]
-  );
 
   const isVolumetric = isVolumetricEnvironment(displayEnv);
   const arenaRx =
@@ -405,25 +348,6 @@ export function SimulationViewport({
     ? frameSnapshot.entities.find((ent) => ent.id === selectedEntityId) ?? null
     : null;
 
-  const handle2DWorldClick = (wx: number, wz: number) => {
-    if (sandboxTool === "spawn") {
-      void onControlSimulation({
-        action: "spawn",
-        x: wx,
-        y: 0.1,
-        z: wz,
-        kind: displayEnv?.default_actor_kind || "particle",
-      });
-    } else if (sandboxTool === "pulse") {
-      void onControlSimulation({
-        action: "brush_field",
-        x: wx,
-        z: wz,
-        delta: 0.55,
-      });
-    }
-  };
-
   return (
     <div
       data-testid="simulation-viewport"
@@ -469,8 +393,6 @@ export function SimulationViewport({
               targets={labelTargets}
               labelRefs={labelRefs}
               actorLivePosRef={actorLivePosRef}
-              controlsRef={controlsRef}
-              followOrriven={followOrriven}
             />
 
             {displayEnv && (
@@ -479,31 +401,7 @@ export function SimulationViewport({
                 themeMode={themeMode}
                 glowTexture={glowTexture}
                 fieldGrid={frameSnapshot.fieldGrid}
-                showHeatmap={showHeatmap}
-                onTerrainClick={
-                  sandboxTool !== "inspect"
-                    ? ([cx, cy, cz]) => {
-                        if (sandboxTool === "spawn") {
-                          void onControlSimulation({
-                            action: "spawn",
-                            x: cx,
-                            y: isVolumetric ? cy : 0.1,
-                            z: cz,
-                            kind:
-                              displayEnv?.default_actor_kind ||
-                              "particle",
-                          });
-                        } else if (sandboxTool === "pulse") {
-                          void onControlSimulation({
-                            action: "brush_field",
-                            x: cx,
-                            z: cz,
-                            delta: 0.55,
-                          });
-                        }
-                      }
-                    : undefined
-                }
+                showHeatmap={true}
               />
             )}
 
@@ -532,7 +430,7 @@ export function SimulationViewport({
             <SimulationEntitiesLayer
               entities={frameSnapshot.entities}
               env={displayEnv}
-              playing={playing}
+              playing={true}
               volumetric={isVolumetric}
               arenaRx={arenaRx}
               arenaRz={arenaRz}
@@ -548,7 +446,6 @@ export function SimulationViewport({
             />
 
             <OrbitControls
-              ref={controlsRef}
               enableDamping
               dampingFactor={0.07}
               minDistance={3.0}
@@ -636,12 +533,10 @@ export function SimulationViewport({
             frameDraw2D={frameSnapshot.currentFrame?.draw_2d}
             arenaRx={arenaRx}
             arenaRz={arenaRz}
-            playing={playing}
+            playing={true}
             showLabels={showLabels}
             selectedEntityId={selectedEntityId}
-            sandboxTool={sandboxTool}
             onSelectEntity={(entId) => setSelectedId(`entity:${entId}`)}
-            onCanvasClickWorld={handle2DWorldClick}
           />
         </div>
       )}
@@ -656,43 +551,6 @@ export function SimulationViewport({
         onRunSimControl={(payload) => {
           void onControlSimulation(payload);
         }}
-      />
-
-      <SimulationHud
-        isSimulating={Boolean(displayEnv)}
-        simState={simState}
-        environmentOverride={displayEnv}
-        frameSnapshot={frameSnapshot}
-        activeFrameIdx={activeFrameIdx}
-        simFeedItems={simFeedItems}
-        selectedId={selectedId}
-        playing={playing}
-        onTogglePlay={() => setPlaying((p) => !p)}
-        autoStep={autoStep}
-        onToggleAutoStep={() => setManualAutoStep(!autoStep)}
-        isScrubbingHistory={manualFrameIdx !== null && simState.frames.length > 0 && activeFrameIdx < simState.frames.length - 1}
-        onJumpToLive={() => setManualFrameIdx(null)}
-        followOrriven={followOrriven}
-        onToggleFollow={() => setFollowOrriven((f) => !f)}
-        simSpeed={simSpeed}
-        onCycleSpeed={() =>
-          setSimSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))
-        }
-        onScrubFrame={setManualFrameIdx}
-        showHeatmap={showHeatmap}
-        onToggleHeatmap={() => setShowHeatmap((v) => !v)}
-        sandboxTool={sandboxTool}
-        onCycleSandboxTool={() =>
-          setSandboxTool((m) =>
-            m === "inspect" ? "spawn" : m === "spawn" ? "pulse" : "inspect"
-          )
-        }
-        controlBusy={controlBusy}
-        onRunSimControl={(payload) => {
-          void onControlSimulation(payload);
-        }}
-        hasControlHandler={true}
-        onPerturbSimulation={onPerturbSimulation}
       />
     </div>
   );

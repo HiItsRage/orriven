@@ -1109,7 +1109,13 @@ export interface CustomHudControlSpec {
   default?: number | boolean | string;
   options?: { value: string; label: string; description?: string }[];
   columns?: string[];
-  rows?: (string | number | boolean | Record<string, unknown>)[];
+  rows?: (
+    | string
+    | number
+    | boolean
+    | (string | number | boolean | null)[]
+    | Record<string, unknown>
+  )[];
   collapsible?: boolean;
   open_by_default?: boolean;
   content?: string;

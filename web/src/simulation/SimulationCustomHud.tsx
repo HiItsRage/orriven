@@ -61,16 +61,14 @@ function themePanelStyle(theme?: CustomHudThemeSpec): CSSProperties {
 const ANCHOR_ORDER = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 type HudAnchor = (typeof ANCHOR_ORDER)[number];
 
-function anchorContainerClass(anchor: HudAnchor, hideDefaultChrome: boolean): string {
+function anchorContainerClass(anchor: HudAnchor): string {
   switch (anchor) {
     case "top-left":
-      return hideDefaultChrome
-        ? "left-3 top-3 flex-col"
-        : "left-3 bottom-24 flex-col";
+      return "left-3 top-3 flex-col";
     case "bottom-left":
       return "left-3 bottom-3 flex-col-reverse";
     case "bottom-right":
-      return "right-3 bottom-14 flex-col-reverse";
+      return "right-3 bottom-3 flex-col-reverse";
     case "top-right":
     default:
       return "right-3 top-3 flex-col";
@@ -129,7 +127,6 @@ export function SimulationCustomHud({
 
   const panelStyle = themePanelStyle(customHud?.theme);
   const accent = customHud?.theme?.accent_color || "var(--signal-teal)";
-  const hideDefaultChrome = Boolean(customHud?.chrome?.hide_default_chrome);
 
   const readBoundValue = (ctrl: CustomHudControlSpec): unknown => {
     if (ctrl.env_key && environmentState && environmentState[ctrl.env_key] !== undefined) {
@@ -704,10 +701,7 @@ export function SimulationCustomHud({
             key={anchor}
             className={`pointer-events-none absolute z-20 flex max-h-[82%] ${
               hasTable ? "w-[332px] max-w-[48vw]" : "w-[238px] max-w-[44vw]"
-            } gap-2 overflow-y-auto ${anchorContainerClass(
-              anchor,
-              hideDefaultChrome
-            )}`}
+            } gap-2 overflow-y-auto ${anchorContainerClass(anchor)}`}
           >
             {group.map((panel) => {
               const isClosed =

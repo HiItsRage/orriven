@@ -343,17 +343,11 @@ SIM_TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "chrome": {
                         "type": "object",
                         "description": (
-                            "Optional user-requested HUD visibility and stepping overrides "
-                            "(hide_default_chrome, show_playback, show_rules, show_sandbox, "
-                            "show_metrics, show_inspector, auto_step, step_interval_ms, step_ticks)."
+                            "Optional simulation stepping configuration "
+                            "(auto_step, step_interval_ms, step_ticks). There is no hardcoded "
+                            "default corner HUD; author all menus, stats, and controls in `panels`."
                         ),
                         "properties": {
-                            "hide_default_chrome": {"type": "boolean"},
-                            "show_playback": {"type": "boolean"},
-                            "show_rules": {"type": "boolean"},
-                            "show_sandbox": {"type": "boolean"},
-                            "show_metrics": {"type": "boolean"},
-                            "show_inspector": {"type": "boolean"},
                             "auto_step": {"type": "boolean"},
                             "step_interval_ms": {"type": "number"},
                             "step_ticks": {"type": "integer"},
@@ -1143,8 +1137,10 @@ class SimulationRunner:
             "biology, contagion, ecology, social trust, economics, custom math, and local scripts). "
             "Visually, you can build 3D Three.js scenes (`view_mode='3d'`), pure 2D Canvas "
             "simulations (`view_mode='2d'` with `sim_draw_2d`), or paired 3D + 2D (`'hybrid'`).\n"
-            "You can also design stylized in-simulation menus, buttons, sliders, dropdowns, "
-            "toggles, metric HUDs (`sim_build_hud`), and edit local simulation code in "
+            "You have ZERO hardcoded corner HUDs or default viewport controls — design any "
+            "menus, buttons, sliders, dropdowns, toggles, tables, or metric readouts "
+            "explicitly via `sim_build_hud` (setting `chrome.auto_step=false` for turn- or "
+            "menu-driven simulations), and edit local simulation code in "
             "`sim_model.py` (`on_step`, `on_action`) with `sim_write_file` / `sim_edit_file`.\n"
             "\n"
             "**Entity schemas & hierarchy:**\n"
