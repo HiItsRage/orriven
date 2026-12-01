@@ -194,17 +194,34 @@ def classify_llm_error(exc: Exception, model: str = "") -> LLMFailureInfo:
             retry_after_s=retry_after,
         )
 
-    # 3. Authentication / key issues -> do not sleep-retry
+    # 3. Authentication / billing / credit issues -> do not sleep-retry
     if (
-        status_code in (401, 403)
+        status_code in (401, 402, 403)
         or "authentication" in cls_name
         or "invalid api key" in lower
         or "incorrect api key" in lower
         or "unauthorized" in lower
+        or "credit balance" in lower
+        or "insufficient credits" in lower
+        or "payment required" in lower
     ):
         return LLMFailureInfo(
             model=model,
             kind="auth",
+            retryable=False,
+            message=msg,
+        )
+
+    # 3b. Client payload / unsupported parameter errors -> fail fast with real reason
+    if (
+        status_code in (400, 422)
+        or "badrequest" in cls_name
+        or "unprocessable" in cls_name
+        or "invalid_request_error" in lower
+    ):
+        return LLMFailureInfo(
+            model=model,
+            kind="transient",
             retryable=False,
             message=msg,
         )
@@ -327,6 +344,19 @@ def has_active_retry_scope() -> bool:
     return _LLM_RETRY_CTX.get() is not None
 
 
+def format_retry_step_label(info: dict[str, Any]) -> str:
+    """Format a concise live-step status line for an active LLM retry notification."""
+    attempt_str = (
+        f"{info.get('attempt')}/{info.get('max_attempts')}"
+        if info.get("max_attempts")
+        else f"attempt {info.get('attempt')}"
+    )
+    return (
+        f"Rate/connection recovery ({info.get('kind')}): "
+        f"retrying {info.get('model')} in {info.get('wait_s', 0)}s ({attempt_str})"
+    )
+
+
 class LLMRouter:
     """Routes completion calls by agent tier with fixed-interval retries and usage tracking."""
 
@@ -407,7 +437,13 @@ class LLMRouter:
     def _is_in_cooldown(self, model_name: str) -> bool:
         return self._cooldown_remaining(model_name) > 0
 
+    def clear_cooldowns(self) -> None:
+        """Clear all active provider cooldown entries (e.g. after settings/key updates)."""
+        self._cooldowns.clear()
+
     def _mark_cooldown(self, info: LLMFailureInfo) -> None:
+        if not info.retryable:
+            return
         base_cd = (
             info.retry_after_s
             if info.retry_after_s is not None
@@ -1062,7 +1098,10 @@ class LLMRouter:
         )
         hard_timeout = max(5.0, float(self.settings.request_timeout_s) + 5.0)
         raw: Any = await asyncio.wait_for(litellm.acompletion(**kwargs), timeout=hard_timeout)
-        choice = raw.choices[0].message
+        choices = getattr(raw, "choices", None) or []
+        if not choices:
+            raise RuntimeError("Provider returned an empty response (no choices).")
+        choice = choices[0].message
         tool_calls = self._parse_raw_tool_calls(getattr(choice, "tool_calls", None))
         return self._build_llm_response(
             model=model,

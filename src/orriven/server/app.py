@@ -226,6 +226,7 @@ def create_app(
         cfg.setup = fresh.setup
         cfg.mcp_servers = fresh.mcp_servers
         llm.settings = cfg.llm
+        llm.clear_cooldowns()
 
     def _sync_cfg_from_disk() -> None:
         """Reload config.toml / .env when modified externally (e.g. via CLI)."""
@@ -977,6 +978,7 @@ def create_app(
         session_id: str,
         req: SessionMessageRequest,
         emit: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         async def _send(evt: dict[str, Any]) -> None:
             if emit is not None:
@@ -1323,6 +1325,7 @@ def create_app(
                 force_chat=(req.mode == "chat" or active_run is not None),
                 active_run_id=active_run.task_run_id if active_run else None,
                 on_progress=emit,
+                should_stop=should_stop,
             )
             if triage.get("domain"):
                 resolved_domain = triage["domain"]
@@ -1425,13 +1428,21 @@ def create_app(
             raise HTTPException(status_code=400, detail="Message or attachment is required.")
 
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        disconnected = False
 
         async def _emit(evt: dict[str, Any]) -> None:
             await queue.put(evt)
 
         async def _worker() -> None:
             try:
-                await _process_session_message(session_id, req, emit=_emit)
+                await _process_session_message(
+                    session_id,
+                    req,
+                    emit=_emit,
+                    should_stop=lambda: disconnected,
+                )
+            except asyncio.CancelledError:
+                pass
             except HTTPException as exc:
                 await queue.put({"type": "error", "detail": str(exc.detail)})
             except Exception as exc:
@@ -1444,13 +1455,26 @@ def create_app(
         task.add_done_callback(background_tasks.discard)
 
         async def _event_stream() -> AsyncIterator[str]:
-            while True:
-                item = await queue.get()
-                if item is None:
-                    break
-                yield json.dumps(item) + "\n"
+            nonlocal disconnected
+            try:
+                while True:
+                    item = await queue.get()
+                    if item is None:
+                        break
+                    yield json.dumps(item) + "\n"
+            finally:
+                disconnected = True
+                if not task.done():
+                    task.cancel()
 
-        return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
+        return StreamingResponse(
+            _event_stream(),
+            media_type="application/x-ndjson",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.get("/api/sessions/{session_id}/attachments/{attachment_id}")
     async def get_session_attachment(session_id: str, attachment_id: str) -> FileResponse:
@@ -2452,6 +2476,31 @@ def create_app(
 
     dist = web_dist_dir or _default_web_dist_dir()
     if dist.is_dir():
-        app.mount("/", StaticFiles(directory=str(dist), html=True), name="workbench")
+
+        class _NoCacheHtmlStaticFiles(StaticFiles):
+            """Prevent stale browser-cached index.html after CLI/package rebuilds."""
+
+            def file_response(
+                self,
+                full_path: os.PathLike[str] | str,
+                stat_result: os.stat_result,
+                scope: Any,
+                status_code: int = 200,
+            ) -> Response:
+                if str(full_path).lower().endswith(".html"):
+                    resp = FileResponse(
+                        full_path, status_code=status_code, stat_result=stat_result
+                    )
+                    resp.headers["Cache-Control"] = "no-store, max-age=0"
+                    return resp
+                return super().file_response(
+                    full_path, stat_result, scope, status_code=status_code
+                )
+
+        app.mount(
+            "/",
+            _NoCacheHtmlStaticFiles(directory=str(dist), html=True),
+            name="workbench",
+        )
 
     return app

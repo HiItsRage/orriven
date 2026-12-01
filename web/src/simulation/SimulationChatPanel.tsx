@@ -394,18 +394,25 @@ export function SimulationChatPanel({
                   return (
                     <div
                       key={step.step_id}
-                      className={`flex items-center gap-2 py-0.5 text-[10.5px] leading-snug ${
+                      className={`py-0.5 text-[10.5px] leading-snug ${
                         running
                           ? "text-[var(--text-secondary)]"
                           : "text-[var(--text-muted)] opacity-65"
                       }`}
                     >
-                      {running ? (
-                        <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin text-[var(--signal-teal)]" />
-                      ) : (
-                        <Check className="h-2.5 w-2.5 shrink-0 text-[var(--text-muted)] opacity-70" />
+                      <div className="flex items-center gap-2">
+                        {running ? (
+                          <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin text-[var(--signal-teal)]" />
+                        ) : (
+                          <Check className="h-2.5 w-2.5 shrink-0 text-[var(--text-muted)] opacity-70" />
+                        )}
+                        <span className="mono truncate">{step.label}</span>
+                      </div>
+                      {step.step_id === "llm_retry" && step.detail && (
+                        <div className="mono mt-0.5 truncate pl-4 text-[10px] text-[var(--status-warn)] opacity-90">
+                          {step.detail}
+                        </div>
                       )}
-                      <span className="mono truncate">{step.label}</span>
                     </div>
                   );
                 })}

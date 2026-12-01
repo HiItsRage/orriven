@@ -11,7 +11,12 @@ from typing import TYPE_CHECKING, Any
 
 from orriven.core.models import utc_now
 from orriven.core.proc import build_python_exec_command
-from orriven.llm.router import LLMMessage, LLMRouter, llm_retry_scope
+from orriven.llm.router import (
+    LLMMessage,
+    LLMRouter,
+    format_retry_step_label,
+    llm_retry_scope,
+)
 from orriven.simulation.assets import (
     generate_external_image_asset,
     save_gltf_asset,
@@ -1240,16 +1245,13 @@ class SimulationRunner:
             await emit({"type": "typing_delta", "delta": delta})
 
         async def _on_sim_retry(info: dict[str, Any]) -> None:
-            attempt_str = (
-                f"{info.get('attempt')}/{info.get('max_attempts')}"
-                if info.get("max_attempts")
-                else f"attempt {info.get('attempt')}"
+            await _emit_step(
+                "llm_retry",
+                "thinking",
+                format_retry_step_label(info),
+                "running",
+                detail=info.get("reason"),
             )
-            label = (
-                f"Rate/connection recovery ({info.get('kind')}): "
-                f"retrying {info.get('model')} in {info.get('wait_s', 0)}s ({attempt_str})"
-            )
-            await _emit_step("llm_retry", "thinking", label, "running", detail=info.get("reason"))
 
         def _make_prose_streamer() -> tuple[
             Callable[[str], Awaitable[None]],
@@ -1304,7 +1306,7 @@ class SimulationRunner:
                         tier="architect" if turn == 0 else "specialist",
                         temperature=0.35,
                         tools=SIM_TOOLS_SCHEMA,
-                        on_token=on_step_token if emit is not None else None,
+                        on_token=on_step_token,
                     )
                     await _emit_step(
                         reason_id,

@@ -50,6 +50,7 @@ from orriven.llm.router import (
     LLMMessage,
     LLMResponse,
     LLMRouter,
+    format_retry_step_label,
     has_active_retry_scope,
     llm_retry_scope,
     llm_usage_scope,
@@ -556,6 +557,7 @@ class Orchestrator:
         force_chat: bool = False,
         active_run_id: str | None = None,
         on_progress: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         """Respond directly to conversational messages or auto-classify tasks for delegation."""
 
@@ -787,16 +789,13 @@ class Orchestrator:
             }
 
         async def _on_triage_retry(info: dict[str, Any]) -> None:
-            attempt_str = (
-                f"{info.get('attempt')}/{info.get('max_attempts')}"
-                if info.get("max_attempts")
-                else f"attempt {info.get('attempt')}"
+            await _emit(
+                "llm_retry",
+                "thinking",
+                format_retry_step_label(info),
+                "running",
+                detail=info.get("reason"),
             )
-            label = (
-                f"Rate/connection recovery ({info.get('kind')}): "
-                f"retrying {info.get('model')} in {info.get('wait_s', 0)}s ({attempt_str})"
-            )
-            await _emit("llm_retry", "thinking", label, "running", detail=info.get("reason"))
 
         def _make_prose_streamer() -> tuple[
             Callable[[str], Awaitable[None]],
@@ -832,7 +831,7 @@ class Orchestrator:
         try:
             with (
                 llm_usage_scope(session_id=session_id, purpose="chat"),
-                llm_retry_scope(_on_triage_retry),
+                llm_retry_scope(_on_triage_retry, should_stop=should_stop),
             ):
                 for _step in range(4):
                     reason_id = f"reason_{_step}"
@@ -847,13 +846,15 @@ class Orchestrator:
                     on_step_token, was_streamed = _make_prose_streamer()
 
                     try:
+                        # Pass on_step_token even in auto mode so real LiteLLM calls keep
+                        # SSE chunks flowing and avoid non-streaming reasoning stalls.
                         resp = await self.llm.complete(
                             messages,
                             tier="architect",
                             temperature=0.25,
                             max_tokens=1500,
                             tools=read_only_tools,
-                            on_token=on_step_token if (force_chat and on_progress) else None,
+                            on_token=on_step_token,
                         )
                     except Exception as exc:
                         await _emit(reason_id, "thinking", "Provider request failed", "done")

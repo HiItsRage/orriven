@@ -16,6 +16,7 @@ from orriven.llm.router import (
     LLMUnavailableError,
     TokenUsage,
     classify_llm_error,
+    format_retry_step_label,
     llm_retry_scope,
 )
 
@@ -486,5 +487,69 @@ async def test_llm_router_opt_in_cross_tier_failover() -> None:
     assert any(evt.get("kind") == "failover" for evt in retry_events)
 
 
+async def test_bad_request_and_billing_errors_fail_fast_without_cooldown() -> None:
+    class _StatusErr(RuntimeError):
+        def __init__(self, msg: str, status_code: int) -> None:
+            super().__init__(msg)
+            self.status_code = status_code
+
+    bad_req = classify_llm_error(_StatusErr("Invalid tool schema parameter", 400), "nvidia_nim/x")
+    assert bad_req.kind == "transient"
+    assert bad_req.retryable is False
+
+    billing = classify_llm_error(_StatusErr("Insufficient credits", 402), "nvidia_nim/x")
+    assert billing.kind == "auth"
+    assert billing.retryable is False
+
+    calls = 0
+
+    async def fail_400(
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> LLMResponse:
+        nonlocal calls
+        calls += 1
+        raise _StatusErr("BadRequestError: unsupported parameter", 400)
+
+    router = LLMRouter(
+        LLMSettings(
+            architect=TierModelProfile(model="nvidia_nim/x"),
+            retry_attempts=0,
+            retry_base_delay_s=60.0,
+        ),
+        transport=fail_400,
+    )
+    with pytest.raises(LLMUnavailableError):
+        await router.complete([LLMMessage(role="user", content="hi")], tier="architect")
+    assert calls == 1
+    assert router.get_resilience_status()["cooldowns"] == []
+
+    assert (
+        format_retry_step_label(
+            {
+                "kind": "transient",
+                "model": "nvidia_nim/x",
+                "wait_s": 45.0,
+                "attempt": 2,
+                "max_attempts": None,
+            }
+        )
+        == "Rate/connection recovery (transient): retrying nvidia_nim/x in 45.0s (attempt 2)"
+    )
+    assert (
+        format_retry_step_label(
+            {
+                "kind": "rate_limit",
+                "model": "nvidia_nim/x",
+                "wait_s": 10.0,
+                "attempt": 2,
+                "max_attempts": 3,
+            }
+        )
+        == "Rate/connection recovery (rate_limit): retrying nvidia_nim/x in 10.0s (2/3)"
+    )
 
 
