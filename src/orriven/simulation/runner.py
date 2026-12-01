@@ -14,6 +14,7 @@ from orriven.core.proc import build_python_exec_command
 from orriven.llm.router import (
     LLMMessage,
     LLMRouter,
+    LLMUnavailableError,
     format_retry_step_label,
     llm_retry_scope,
 )
@@ -379,10 +380,10 @@ SIM_TOOLS_SCHEMA: list[dict[str, Any]] = [
                                     "type": "array",
                                     "items": {"type": "object"},
                                     "description": (
-                                        "Controls of type button|slider|toggle|select|input|metric|badge|image|text|submenu; "
-                                        "bind via param_key (numbers), env_key (environment_state text/enum/bool/number), "
-                                        "entity_attr, or metric_key. Actions support step, update_params, update_env, perturb, "
-                                        "spawn, update_entity, remove_entity, set_view_mode, set_scope, set_lens, "
+                                        "Controls of type button|slider|toggle|select|input|metric|badge|image|text|submenu|table; "
+                                        "bind via param_key (numbers), env_key (environment_state text/enum/bool/number or JSON table rows), "
+                                        "entity_attr, or metric_key; tables accept columns[] + rows[][]. Actions support step, update_params, "
+                                        "update_env, perturb, spawn, update_entity, remove_entity, set_view_mode, set_scope, set_lens, "
                                         "evolve_asset, update_assets, update_rules, or run_hook."
                                     ),
                                 },
@@ -1201,6 +1202,15 @@ class SimulationRunner:
             "Guidelines:\n"
             "- You can chat naturally — answer questions, explain concepts, or discuss the sim "
             "without touching it. Only use tools when the user wants to build or change something.\n"
+            "- When building or updating a simulation, NEVER stop after planning intro prose "
+            "(like 'Let me start by...') — emit tool calls directly.\n"
+            "- Keep each tool call JSON compact (< ~3,000 tokens) so responses never truncate at "
+            "max_tokens. For large/complex worlds (e.g. dozens of estates, factions, ledgers, or tables): "
+            "(1) start with a lean `sim_design_world` (core terrain, key zones/landmarks, 8-12 flagship "
+            "entities, `entity_schemas`, `laws`, base `parameters`); (2) write full domain datasets, "
+            "hidden events, turn simulation rules (`on_step`, `on_action`), and dynamic state into "
+            "`sim_model.py` via `sim_write_file`; (3) use `sim_build_hud` for menus, collapsible panels, "
+            "submenus, and `table` controls; (4) run `sim_step` for initial ticks.\n"
             "- When assets (`.glb`/`.gltf`/`.obj` 3D models or `.png`/`.svg` sprites) are provided, "
             "bind their `url` onto entities, structures, 2D sprites, or HUD icons!\n"
             "- Step multiple ticks when observing evolution so metrics and animations populate.\n"
@@ -1284,15 +1294,35 @@ class SimulationRunner:
 
             return _on_token, lambda: streamed
 
+        def _is_unfulfilled_preamble(text: str) -> bool:
+            stripped = text.strip()
+            if not stripped:
+                return False
+            lower = stripped.lower()
+            return stripped.endswith(":") or any(
+                phrase in lower
+                for phrase in (
+                    "let me start by",
+                    "let me begin by",
+                    "let me design",
+                    "let me build",
+                    "let me create",
+                    "i'll start by",
+                    "i will start by",
+                )
+            )
+
         current_task = asyncio.current_task()
         if current_task is not None:
             self._active_tasks[sim_id] = current_task
 
         final_reply = ""
         final_streamed = False
+        recovery_nudges = 0
+        turn_max_tokens: int | None = None
         try:
             with llm_retry_scope(_on_sim_retry):
-                for turn in range(10):
+                for turn in range(14):
                     reason_id = f"reason_{turn}"
                     reason_label = (
                         "Reasoning about simulation design..."
@@ -1301,13 +1331,28 @@ class SimulationRunner:
                     )
                     await _emit_step(reason_id, "thinking", reason_label, "running")
                     on_step_token, was_streamed = _make_prose_streamer()
-                    resp = await self.llm.complete(
-                        llm_msgs,
-                        tier="architect" if turn == 0 else "specialist",
-                        temperature=0.35,
-                        tools=SIM_TOOLS_SCHEMA,
-                        on_token=on_step_token,
-                    )
+                    active_tier = "architect" if turn == 0 else "specialist"
+                    try:
+                        resp = await self.llm.complete(
+                            llm_msgs,
+                            tier=active_tier,
+                            temperature=0.35,
+                            max_tokens=turn_max_tokens,
+                            tools=SIM_TOOLS_SCHEMA,
+                            on_token=on_step_token,
+                        )
+                    except LLMUnavailableError as exc:
+                        if turn_max_tokens is not None and exc.category == "transient":
+                            turn_max_tokens = None
+                            resp = await self.llm.complete(
+                                llm_msgs,
+                                tier=active_tier,
+                                temperature=0.35,
+                                tools=SIM_TOOLS_SCHEMA,
+                                on_token=on_step_token,
+                            )
+                        else:
+                            raise
                     await _emit_step(
                         reason_id,
                         "thinking",
@@ -1316,7 +1361,54 @@ class SimulationRunner:
                     )
                     tool_calls = resp.raw_tool_calls or []
                     if not tool_calls:
-                        final_reply = (resp.content or "").strip()
+                        candidate_reply = (resp.content or "").strip()
+                        if resp.finish_reason == "length" and recovery_nudges < 2:
+                            recovery_nudges += 1
+                            profile_max = self.llm.profile_for_tier(active_tier).max_tokens
+                            turn_max_tokens = max(turn_max_tokens or profile_max, 16384)
+                            if was_streamed() and emit is not None:
+                                await emit({"type": "typing_reset"})
+                            await _emit_step(
+                                f"recover_{turn}",
+                                "thinking",
+                                "Output truncated at token limit — switching to compact step build",
+                                "running",
+                            )
+                            if candidate_reply:
+                                llm_msgs.append(LLMMessage(role="assistant", content=candidate_reply))
+                            llm_msgs.append(
+                                LLMMessage(
+                                    role="user",
+                                    content=(
+                                        "Your previous response/tool call was cut off at max_tokens "
+                                        "(`finish_reason='length'`), so its incomplete tool payload was dropped. "
+                                        "Keep each tool call compact (< 2,500 tokens): call `sim_design_world` with "
+                                        "ONLY core terrain/zones and 8-12 flagship entities, then use separate tool calls "
+                                        "for `sim_write_file` (`sim_model.py`), `sim_build_hud`, and `sim_step`."
+                                    ),
+                                )
+                            )
+                            continue
+                        if (
+                            not any(srun.steps)
+                            and _is_unfulfilled_preamble(candidate_reply)
+                            and recovery_nudges < 2
+                        ):
+                            recovery_nudges += 1
+                            if was_streamed() and emit is not None:
+                                await emit({"type": "typing_reset"})
+                            llm_msgs.append(LLMMessage(role="assistant", content=candidate_reply))
+                            llm_msgs.append(
+                                LLMMessage(
+                                    role="user",
+                                    content=(
+                                        "Do not stop at planning intro prose. Emit the concrete simulation "
+                                        "tool calls now (`sim_design_world`, `sim_write_file`, `sim_build_hud`, `sim_step`)."
+                                    ),
+                                )
+                            )
+                            continue
+                        final_reply = candidate_reply
                         final_streamed = was_streamed()
                         break
 

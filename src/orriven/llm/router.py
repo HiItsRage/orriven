@@ -82,6 +82,7 @@ class LLMResponse(BaseModel):
     usage: TokenUsage = Field(default_factory=TokenUsage)
     latency_ms: float = 0.0
     raw_tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    finish_reason: str | None = None
 
 
 LLMErrorKind = Literal[
@@ -1041,6 +1042,7 @@ class LLMRouter:
         tool_calls: list[dict[str, Any]],
         usage_obj: Any,
         raw_response: Any = None,
+        finish_reason: str | None = None,
     ) -> LLMResponse:
         prompt_tokens = int(getattr(usage_obj, "prompt_tokens", 0) or 0)
         completion_tokens = int(getattr(usage_obj, "completion_tokens", 0) or 0)
@@ -1075,6 +1077,7 @@ class LLMRouter:
                 cost_usd=cost_usd,
             ),
             raw_tool_calls=tool_calls,
+            finish_reason=finish_reason,
         )
 
     async def _litellm_transport(
@@ -1101,7 +1104,8 @@ class LLMRouter:
         choices = getattr(raw, "choices", None) or []
         if not choices:
             raise RuntimeError("Provider returned an empty response (no choices).")
-        choice = choices[0].message
+        choice0 = choices[0]
+        choice = choice0.message
         tool_calls = self._parse_raw_tool_calls(getattr(choice, "tool_calls", None))
         return self._build_llm_response(
             model=model,
@@ -1109,6 +1113,7 @@ class LLMRouter:
             tool_calls=tool_calls,
             usage_obj=getattr(raw, "usage", None),
             raw_response=raw,
+            finish_reason=getattr(choice0, "finish_reason", None),
         )
 
     async def _litellm_streaming_transport(
@@ -1142,6 +1147,7 @@ class LLMRouter:
         tc_buckets: dict[int, dict[str, Any]] = {}
         usage_obj: Any = None
         last_chunk: Any = None
+        finish_reason: str | None = None
         emitted_any = False
 
         async with asyncio.timeout(hard_timeout):
@@ -1155,6 +1161,8 @@ class LLMRouter:
                 if not choices:
                     continue
                 choice0 = choices[0]
+                if fr := getattr(choice0, "finish_reason", None):
+                    finish_reason = str(fr)
                 delta = getattr(choice0, "delta", None) or getattr(choice0, "message", None)
                 if delta is None:
                     continue
@@ -1192,5 +1200,6 @@ class LLMRouter:
             tool_calls=tool_calls,
             usage_obj=usage_obj,
             raw_response=last_chunk,
+            finish_reason=finish_reason,
         )
         return response, emitted_any

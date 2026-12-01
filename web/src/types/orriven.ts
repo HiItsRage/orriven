@@ -1091,7 +1091,8 @@ export interface CustomHudControlSpec {
     | "badge"
     | "image"
     | "text"
-    | "submenu";
+    | "submenu"
+    | "table";
   label?: string;
   variant?: "primary" | "secondary" | "danger" | "ghost";
   param_key?: string;
@@ -1107,6 +1108,10 @@ export interface CustomHudControlSpec {
   unit?: string;
   default?: number | boolean | string;
   options?: { value: string; label: string; description?: string }[];
+  columns?: string[];
+  rows?: (string | number | boolean | Record<string, unknown>)[];
+  collapsible?: boolean;
+  open_by_default?: boolean;
   content?: string;
   asset_url?: string;
   icon_asset?: string;

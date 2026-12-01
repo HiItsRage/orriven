@@ -555,6 +555,92 @@ export function SimulationCustomHud({
       );
     }
 
+    if (ctrl.type === "table") {
+      const bound = readBoundValue(ctrl);
+      let rawRows: unknown = ctrl.rows ?? bound;
+      if (typeof rawRows === "string") {
+        try {
+          rawRows = JSON.parse(rawRows);
+        } catch {
+          rawRows = [];
+        }
+      }
+      const rowList = Array.isArray(rawRows) ? rawRows : [];
+      const firstObj = rowList.find(
+        (r) => r && typeof r === "object" && !Array.isArray(r)
+      ) as Record<string, unknown> | undefined;
+      const cols =
+        ctrl.columns && ctrl.columns.length > 0
+          ? ctrl.columns
+          : firstObj
+            ? Object.keys(firstObj)
+            : [];
+      const isOpen =
+        submenus[ctrl.id] !== undefined
+          ? submenus[ctrl.id]
+          : ctrl.open_by_default !== false;
+
+      return (
+        <div key={ctrl.id} className="rounded-md border border-current/15 p-1.5">
+          <button
+            type="button"
+            onClick={() => setSubmenus((prev) => ({ ...prev, [ctrl.id]: !isOpen }))}
+            className="flex w-full items-center justify-between gap-1.5 text-left text-[11px] font-medium"
+          >
+            <span className="truncate">{ctrl.label || ctrl.id}</span>
+            <span className="flex shrink-0 items-center gap-1 opacity-75">
+              <span className="mono tabular text-[9.5px]">{rowList.length}</span>
+              {ctrl.collapsible !== false &&
+                (isOpen ? (
+                  <ChevronDown className="h-3 w-3" />
+                ) : (
+                  <ChevronRight className="h-3 w-3" />
+                ))}
+            </span>
+          </button>
+          {isOpen && (
+            <div className="mt-1.5 max-h-44 overflow-auto border-t border-current/10 pt-1">
+              {rowList.length === 0 ? (
+                <div className="py-1 text-[10px] opacity-60">No rows yet.</div>
+              ) : (
+                <table className="w-full border-collapse text-left text-[10px]">
+                  {cols.length > 0 && (
+                    <thead>
+                      <tr className="border-b border-current/15 opacity-75">
+                        {cols.map((col) => (
+                          <th key={col} className="px-1 py-0.5 font-semibold whitespace-nowrap">
+                            {col}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                  )}
+                  <tbody className="divide-y divide-current/8">
+                    {rowList.slice(0, 60).map((row, rIdx) => {
+                      const cells = Array.isArray(row)
+                        ? row
+                        : row && typeof row === "object"
+                          ? cols.map((c) => (row as Record<string, unknown>)[c])
+                          : [row];
+                      return (
+                        <tr key={rIdx} className="hover:bg-white/5">
+                          {cells.map((cell, cIdx) => (
+                            <td key={cIdx} className="mono px-1 py-0.5 whitespace-nowrap">
+                              {cell !== undefined && cell !== null ? String(cell) : "—"}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
     if (ctrl.type === "submenu") {
       const open = Boolean(submenus[ctrl.id]);
       return (
@@ -606,10 +692,19 @@ export function SimulationCustomHud({
       {ANCHOR_ORDER.map((anchor) => {
         const group = panelsByAnchor[anchor];
         if (group.length === 0) return null;
+        const hasTable = group.some((p) =>
+          p.controls.some(
+            (c) =>
+              c.type === "table" ||
+              (c.type === "submenu" && c.controls?.some((sub) => sub.type === "table"))
+          )
+        );
         return (
           <div
             key={anchor}
-            className={`pointer-events-none absolute z-20 flex max-h-[82%] w-[238px] max-w-[44vw] gap-2 overflow-y-auto ${anchorContainerClass(
+            className={`pointer-events-none absolute z-20 flex max-h-[82%] ${
+              hasTable ? "w-[332px] max-w-[48vw]" : "w-[238px] max-w-[44vw]"
+            } gap-2 overflow-y-auto ${anchorContainerClass(
               anchor,
               hideDefaultChrome
             )}`}

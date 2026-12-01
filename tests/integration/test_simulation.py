@@ -327,3 +327,137 @@ def test_simulation_chat_stream_emits_user_saved_steps_typing_deltas_and_done(
         done_evt = streamed_events[-1]
         assert done_evt["message"]["content"] == "Stream Harbor is initialized and ready to step."
         assert len(done_evt["messages"]) == 2
+
+
+def test_simulation_runner_recovers_from_length_truncation_and_intro_preamble(
+    tmp_path: Path,
+) -> None:
+    """Truncated tool calls (finish_reason=length) or colon preambles trigger recovery turns."""
+    home_dir = tmp_path / "home"
+    proj_dir = tmp_path / "project"
+    home_dir.mkdir(parents=True)
+    proj_dir.mkdir(parents=True)
+    settings = OrrivenSettings(home_dir=home_dir)
+
+    call_log: list[dict[str, Any]] = []
+
+    async def transport(
+        model: str,
+        messages: list[dict[str, Any]],
+        temperature: float,
+        max_tokens: int,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> LLMResponse:
+        del temperature, tools
+        call_log.append({"max_tokens": max_tokens, "n_msgs": len(messages)})
+        idx = len(call_log)
+        if idx == 1:
+            return LLMResponse(
+                model=model,
+                tier="architect",
+                content="Let me start by designing the world architecture:",
+                finish_reason="length",
+                usage=TokenUsage(total_tokens=100),
+            )
+        if idx == 2:
+            return LLMResponse(
+                model=model,
+                tier="architect",
+                content="",
+                raw_tool_calls=[
+                    {
+                        "id": "call_design",
+                        "name": "sim_design_world",
+                        "arguments": {
+                            "title": "County of Wycham",
+                            "biome": "custom",
+                            "scale": "human_scale",
+                            "view_mode": "3d",
+                            "entities": [
+                                {
+                                    "id": "martin",
+                                    "kind": "humanoid",
+                                    "label": "Sir Martin",
+                                    "x": 0,
+                                    "z": 0,
+                                }
+                            ],
+                        },
+                    }
+                ],
+                finish_reason="tool_calls",
+                usage=TokenUsage(total_tokens=150),
+            )
+        if idx == 3:
+            return LLMResponse(
+                model=model,
+                tier="specialist",
+                content="Wycham world initialized.",
+                finish_reason="stop",
+                usage=TokenUsage(total_tokens=40),
+            )
+        if idx == 4:
+            return LLMResponse(
+                model=model,
+                tier="architect",
+                content="I'll start by setting up the village:",
+                finish_reason="stop",
+            )
+        if idx == 5:
+            return LLMResponse(
+                model=model,
+                tier="architect",
+                content="",
+                raw_tool_calls=[
+                    {
+                        "id": "call_d2",
+                        "name": "sim_design_world",
+                        "arguments": {"title": "Moore Estate"},
+                    }
+                ],
+                finish_reason="tool_calls",
+            )
+        return LLMResponse(model=model, tier="specialist", content="Moore Estate built.")
+
+    app = create_app(
+        settings=settings,
+        llm_router=LLMRouter(settings=settings.llm, transport=transport),
+        default_project_root=proj_dir,
+    )
+    with TestClient(app) as client:
+        sim = client.post("/api/simulations", json={"blank": True}).json()["simulation"]
+        sid = sim["sim_id"]
+
+        events1: list[dict[str, Any]] = []
+        with client.stream(
+            "POST",
+            f"/api/simulations/{sid}/message/stream",
+            json={"content": "Build County of Wycham medieval simulation"},
+        ) as resp:
+            assert resp.status_code == 200
+            for raw_line in resp.iter_lines():
+                if raw_line.startswith("data: "):
+                    events1.append(json.loads(raw_line[6:]))
+
+        assert len(call_log) == 3
+        assert call_log[1]["max_tokens"] >= 16384
+        assert events1[-1]["message"]["content"] == "Wycham world initialized."
+        assert events1[-1]["simulation"]["title"] == "County of Wycham"
+        assert any(e["type"] == "events" for e in events1)
+
+        sim2 = client.post("/api/simulations", json={"blank": True}).json()["simulation"]
+        sid2 = sim2["sim_id"]
+        events2: list[dict[str, Any]] = []
+        with client.stream(
+            "POST",
+            f"/api/simulations/{sid2}/message/stream",
+            json={"content": "Create Moore Estate"},
+        ) as resp2:
+            assert resp2.status_code == 200
+            for raw_line in resp2.iter_lines():
+                if raw_line.startswith("data: "):
+                    events2.append(json.loads(raw_line[6:]))
+
+        assert len(call_log) == 6
+        assert events2[-1]["message"]["content"] == "Moore Estate built."
+        assert events2[-1]["simulation"]["title"] == "Moore Estate"
